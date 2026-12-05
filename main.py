@@ -595,7 +595,9 @@ async def get_sos_events_endpoint(limit: int = Query(20, ge=1, le=100)):
 @app.get("/api/tts/bulletin")
 async def stream_tts_bulletin(
     district: str = Query("Khordha", description="Target Indian district (e.g., 'Khordha', 'Puri', 'Cuttack')"),
-    lang: str = Query("or", description="Target language: 'or'/'odia', 'hi'/'hindi', or 'en'/'english'")
+    lang: str = Query("or", description="Target language: 'or'/'odia', 'hi'/'hindi', or 'en'/'english'"),
+    v: Optional[str] = Query(None, description="Optional cache-busting version param"),
+    t: Optional[str] = Query(None, description="Optional cache-busting timestamp param")
 ):
     """
     Neural Text-to-Speech (TTS) Audio Streaming Endpoint:
@@ -672,13 +674,14 @@ async def stream_tts_bulletin(
             text=tts_text,
             district=location_data["name"],
             lang=lang,
-            alert_level=hazard_info["level"]
+            alert_level=hazard_info["level"],
+            force_refresh=bool(v or t)
         )
     except Exception as err:
         logger.error(f"Neural TTS synthesis error for district='{district}', lang='{lang}': {err}", exc_info=True)
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Neural TTS synthesis failed: {str(err)}"
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Neural TTS synthesis failed ({tts_service.get_voice_for_language(lang)}): {str(err)}"
         )
 
     norm_lang = tts_service.normalize_lang(lang)
@@ -688,6 +691,34 @@ async def stream_tts_bulletin(
         media_type="audio/mpeg",
         filename=f"weathergpt_{safe_name}_{norm_lang}.mp3"
     )
+
+
+@app.get("/api/tts/test-odia")
+async def test_odia_neural_tts():
+    """Diagnostic endpoint to verify native Odia (or-IN-SubhasiniNeural) MP3 synthesis."""
+    sample_odia = (
+        "ନମସ୍କାର, ଓଡ଼ିଶା ପାଣିପାଗ ବିଭାଗ ତରଫରୁ ସତର୍କ ସୂଚନା । "
+        "ବର୍ତ୍ତମାନର ତାପମାତ୍ରା ୨୩.୬ ଡିଗ୍ରୀ ସେଲସିୟସ୍ ଏବଂ ପବନର ବେଗ ଘଣ୍ଟା ପ୍ରତି ୫.୭ କିଲୋମିଟର ରହିଛି ।"
+    )
+    try:
+        mp3_path = await tts_service.synthesize_to_mp3(
+            text=sample_odia,
+            district="test_odia",
+            lang="odia",
+            alert_level="TEST",
+            force_refresh=True
+        )
+        return FileResponse(
+            path=mp3_path,
+            media_type="audio/mpeg",
+            filename="weathergpt_test_odia.mp3"
+        )
+    except Exception as err:
+        logger.error(f"Odia Neural TTS test failed: {err}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Odia Neural TTS (or-IN-SubhasiniNeural) failed: {str(err)}"
+        )
 
 
 @app.post("/api/voice/tts")

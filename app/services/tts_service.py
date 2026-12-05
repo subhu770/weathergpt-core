@@ -72,24 +72,26 @@ class NeuralTTSService:
         text: str,
         district: str = "Khordha",
         lang: str = "en",
-        alert_level: str = "GREEN"
+        alert_level: str = "GREEN",
+        force_refresh: bool = False
     ) -> str:
         """
         Generate or retrieve a cached MP3 file for the given advisory text.
+        Strictly enforces or-IN-SubhasiniNeural for Odia without silent English fallback.
         Returns the absolute path to the generated MP3 file.
         """
         if not text or not text.strip():
             raise ValueError("TTS text cannot be empty.")
 
         lang_code = self.normalize_lang(lang)
-        voice = self.get_voice_for_language(lang_code)
+        voice = "or-IN-SubhasiniNeural" if lang_code == "or" else self.get_voice_for_language(lang_code)
 
         # Hash alert_level + text + voice so any telemetry/alert change invalidates the cache automatically
         digest_input = f"{voice}|{alert_level}|{text.strip()}".encode("utf-8")
         alert_hash = hashlib.sha256(digest_input).hexdigest()[:16]
         mp3_path = self._build_cache_path(district, lang_code, alert_hash)
 
-        if os.path.exists(mp3_path) and os.path.getsize(mp3_path) > 0:
+        if not force_refresh and os.path.exists(mp3_path) and os.path.getsize(mp3_path) > 0:
             logger.debug(f"TTS cache hit: {mp3_path}")
             return mp3_path
 

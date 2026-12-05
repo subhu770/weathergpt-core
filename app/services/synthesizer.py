@@ -8,6 +8,40 @@ in English and Hindi (हिन्दी) without LLM hallucination risk.
 
 from typing import Dict, Any, Optional
 
+_ODIA_DIGITS = str.maketrans("0123456789", "୦୧୨୩୪୫୬୭୮୯")
+
+_ODIA_PLACE_MAP: Dict[str, str] = {
+    "puri": "ପୁରୀ",
+    "khordha": "ଖୋର୍ଦ୍ଧା",
+    "khurda": "ଖୋର୍ଦ୍ଧା",
+    "bhubaneswar": "ଭୁବନେଶ୍ୱର",
+    "cuttack": "କଟକ",
+    "balasore": "ବାଲେଶ୍ୱର",
+    "baleshwar": "ବାଲେଶ୍ୱର",
+    "bhadrak": "ଭଦ୍ରକ",
+    "ganjam": "ଗଞ୍ଜାମ",
+    "kendrapara": "କେନ୍ଦ୍ରାପଡ଼ା",
+    "jagatsinghpur": "ଜଗତସିଂହପୁର",
+    "jajpur": "ଯାଜପୁର",
+    "sambalpur": "ସମ୍ବଲପୁର",
+    "rourkela": "ରାଉରକେଲା",
+    "berhampur": "ବ୍ରହ୍ମପୁର",
+    "koraput": "କୋରାପୁଟ",
+    "odisha": "ଓଡ଼ିଶା",
+    "india": "ଭାରତ",
+}
+
+
+def _to_odia_digits(value: Any) -> str:
+    """Convert ASCII digits in a string/number to native Odia Unicode digits (୦-୯)."""
+    return str(value).translate(_ODIA_DIGITS)
+
+
+def _to_odia_place(name: str) -> str:
+    """Map known district/state names to native Odia Unicode script for accurate TTS pronunciation."""
+    key = (name or "").strip().lower()
+    return _ODIA_PLACE_MAP.get(key, name)
+
 # Official WMO (World Meteorological Organization) Code Interpretations
 WMO_INTERPRETATIONS: Dict[int, Dict[str, str]] = {
     0: {"en": "Clear sky", "hi": "साफ़ आसमान", "or": "ନିର୍ମଳ ଆକାଶ", "icon": "sun"},
@@ -181,11 +215,11 @@ def synthesize_bulletin(
             )
         elif spray_status == "CAUTION":
             agro_spray_or = (
-                f"ସତର୍କତା (ପବନର ବେଗ {wind_spd:.1f} km/h): ପବନ ଅଧିକ ଥିବାରୁ କୀଟନାଶକ ସିଞ୍ଚନ ସ୍ଥଗିତ ରଖନ୍ତୁ।"
+                f"ସତର୍କତା (ପବନର ବେଗ {_to_odia_digits(f'{wind_spd:.1f}')} କିଲୋମିଟର ପ୍ରତି ଘଣ୍ଟା): ପବନ ଅଧିକ ଥିବାରୁ କୀଟନାଶକ ସିଞ୍ଚନ ସ୍ଥଗିତ ରଖନ୍ତୁ।"
             )
         else:
             agro_spray_or = (
-                f"ଉପଯୁକ୍ତ ସମୟ (ପବନ {wind_spd:.1f} km/h, ଶୁଖିଲା ପାଗ): କୀଟନାଶକ ଓ ପୋଷକ ତତ୍ତ୍ୱ ସିଞ୍ଚନ ପାଇଁ ଅନୁକୂଳ।"
+                f"ଉପଯୁକ୍ତ ସମୟ (ପବନ {_to_odia_digits(f'{wind_spd:.1f}')} କିଲୋମିଟର ପ୍ରତି ଘଣ୍ଟା, ଶୁଖିଲା ପାଗ): କୀଟନାଶକ ଓ ପୋଷକ ତତ୍ତ୍ୱ ସିଞ୍ଚନ ପାଇଁ ଅନୁକୂଳ।"
             )
 
         if precip >= 10.0 or daily_rain >= 15.0:
@@ -285,12 +319,15 @@ def synthesize_bulletin(
             f"ପ୍ରମାଣୀକରଣ: WeatherGPT ନିଷ୍ପତ୍ତି ସହାୟତା ପ୍ରଣାଳୀ (IMD / NDMA Protocol Standard | SIH26068)"
         )
 
+        place_or = _to_odia_place(place_name)
+        state_or = _to_odia_place(state_name)
+
         tts_script = (
-            f"{place_name}, {state_name} ପାଇଁ WeatherGPT ପାଣିପାଗ ସତର୍କ ସୂଚନା। "
-            f"ବର୍ତ୍ତମାନ ତାପମାତ୍ରା {temp:.1f} ଡିଗ୍ରୀ ସେଲସିୟସ ଏବଂ ପାଗ {condition_text} ରହିଛି। "
-            f"ପବନର ବେଗ ଘଣ୍ଟା ପ୍ରତି {wind_spd:.1f} କିଲୋମିଟର ଏବଂ ଝଟକା ପବନ {wind_gusts:.1f} କିଲୋମିଟର ରହିଛି। "
-            f"ଗତ ୨୪ ଘଣ୍ଟାରେ {daily_rain:.1f} ମିଲିମିଟର ବର୍ଷା ରେକର୍ଡ କରାଯାଇଛି। "
-            f"ସତର୍କ ସୂଚନା ସ୍ତର ହେଉଛି {alert_level_or}। {alert_inst} "
+            f"{place_or}, {state_or} ପାଇଁ ୱେଦର ଜିପିଟି ପାଣିପାଗ ସତର୍କ ସୂଚନା । "
+            f"ବର୍ତ୍ତମାନର ତାପମାତ୍ରା {_to_odia_digits(f'{temp:.1f}')} ଡିଗ୍ରୀ ସେଲସିୟସ୍ ଏବଂ ପାଗ {condition_text} ରହିଛି । "
+            f"ପବନର ବେଗ ଘଣ୍ଟା ପ୍ରତି {_to_odia_digits(f'{wind_spd:.1f}')} କିଲୋମିଟର ଏବଂ ଝଟକା ପବନ {_to_odia_digits(f'{wind_gusts:.1f}')} କିଲୋମିଟର ରହିଛି । "
+            f"ଗତ ୨୪ ଘଣ୍ଟାରେ {_to_odia_digits(f'{daily_rain:.1f}')} ମିଲିମିଟର ବର୍ଷା ରେକର୍ଡ କରାଯାଇଛି । "
+            f"ସତର୍କ ସୂଚନା ସ୍ତର ହେଉଛି {alert_level_or} । {alert_inst} "
             f"କୃଷି ପରାମର୍ଶ: {agro_spray_or} {agro_harv_or} "
             f"{geo_tts}"
         )
