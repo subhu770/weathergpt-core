@@ -29,8 +29,11 @@ from app.services.weather_service import weather_service
 from app.services.hazard_engine import (
     evaluate_hazard_matrix,
     compute_agro_advisory,
-    compute_marine_advisory
+    compute_marine_advisory,
+    compute_urban_advisory
 )
+from app.services.synthesizer import synthesize_bulletin
+from app.services.tts_service import tts_service
 
 logger = logging.getLogger("WeatherGPT.IVRService")
 
@@ -286,18 +289,21 @@ class TwilioIVRService:
         district: str,
         lat: Optional[float] = None,
         lon: Optional[float] = None,
-        base_url: str = ""
+        base_url: str = "",
+        language: str = "en"
     ) -> str:
         """
         Generate TwiML for POST /api/ivr/welcome:
         - Ingests live weather metrics for the active district with safe hardcoded fallbacks.
-        - Speaks Initial Welcome Prompt (before language selection):
-          "Emergency weather bulletin for {district}. Current hazard level is {hazard_level}. Temperature is {temp} degree Celsius, wind speed is {wind_speed} kilometers per hour, with precipitation at {rain} millimeters."
-        - Prompts for language selection via DTMF Gather (1 for English, 2 for Hindi).
+        - If Odia ('or'/'odia') is active, plays the cached neural Odia TTS MP3 via <Play>,
+          falling back cleanly to <Say language="hi-IN"> only if audio generation fails.
+        - Otherwise speaks Initial Welcome Prompt in English and prompts DTMF Gather (1=EN, 2=HI).
         - Blanket try-except to guarantee zero Vercel 500 runtime crashes.
         """
         try:
             dist_name, resolved_lat, resolved_lon = await self.resolve_district_coords(district, lat, lon)
+            lang_norm = (language or "en").strip().lower()
+            is_odia = lang_norm in ("or", "or-in", "odia", "oriya")
 
             # Ingest live telemetry with safe fallback and strict 2.0s timeout
             weather_data = None
@@ -331,26 +337,92 @@ class TwilioIVRService:
             precip_val = round(float(rain), 1)
             temp_val = int(round(float(temp)))
 
-            # Build standard TwiML VoiceResponse
-            vr = VoiceResponse()
-
-            # Initial Welcome Prompt
-            welcome_prompt = (
-                f"Emergency weather bulletin for {dist_name}. "
-                f"Current hazard level is {hazard_level}. "
-                f"Temperature is {temp_val} degree Celsius, "
-                f"wind speed is {wind_spd_val} kilometers per hour, "
-                f"with precipitation at {precip_val} millimeters."
-            )
-
-            vr.say(welcome_prompt, voice="Polly.Aditi", language="en-IN")
-            vr.pause(length=1)
-
-            # DTMF Gather for Language Selection (1=English, 2=Hindi)
             clean_base_url = (settings.twilio_webhook_base_url or base_url or "https://weathergpt-core.vercel.app").rstrip("/")
             if "localhost" in clean_base_url or "127.0.0.1" in clean_base_url or not clean_base_url.startswith("http"):
                 clean_base_url = "https://weathergpt-core.vercel.app"
 
+            # Build standard TwiML VoiceResponse
+            vr = VoiceResponse()
+
+            if is_odia:
+                odia_audio_ready = False
+                try:
+                    # Pre-synthesize and cache the Odia MP3 so Twilio <Play> streams instantaneously
+                    metrics_for_tts = weather_data or {
+                        "temperature_c": float(temp),
+                        "apparent_temperature_c": float(temp),
+                        "humidity_percent": 65,
+                        "wind_speed_kmh": float(wind_speed),
+                        "wind_gusts_kmh": float(wind_speed) + 5.0,
+                        "wind_direction_deg": 0,
+                        "precipitation_mm": float(rain),
+                        "daily_rain_total_mm": float(rain),
+                        "weather_code": 0,
+                    }
+                    hazard_for_tts = hazard_data or {"level": str(hazard_level).split()[0].upper()}
+                    agro_for_tts = compute_agro_advisory(
+                        wind_speed=metrics_for_tts["wind_speed_kmh"],
+                        precipitation=metrics_for_tts["precipitation_mm"],
+                        humidity=metrics_for_tts.get("humidity_percent", 65),
+                        temp=metrics_for_tts["temperature_c"],
+                        weather_code=metrics_for_tts.get("weather_code", 0),
+                        alert_level=hazard_for_tts["level"],
+                        daily_rain=metrics_for_tts["daily_rain_total_mm"],
+                    )
+                    marine_for_tts = compute_marine_advisory(
+                        wind_speed=metrics_for_tts["wind_speed_kmh"],
+                        wind_gusts=metrics_for_tts.get("wind_gusts_kmh", metrics_for_tts["wind_speed_kmh"]),
+                        precipitation=metrics_for_tts["precipitation_mm"],
+                        is_coastal=True,
+                        alert_level=hazard_for_tts["level"],
+                        daily_rain=metrics_for_tts["daily_rain_total_mm"],
+                    )
+                    odia_bulletin = synthesize_bulletin(
+                        location_data={"name": dist_name, "state": "Odisha", "is_coastal": True},
+                        metrics=metrics_for_tts,
+                        hazard=hazard_for_tts,
+                        agro=agro_for_tts,
+                        marine=marine_for_tts,
+                        language="odia",
+                    )
+                    await asyncio.wait_for(
+                        tts_service.synthesize_to_mp3(
+                            text=odia_bulletin["tts_script"],
+                            district=dist_name,
+                            lang="odia",
+                            alert_level=hazard_for_tts["level"],
+                        ),
+                        timeout=4.0,
+                    )
+                    odia_audio_ready = True
+                except Exception as tts_err:
+                    logger.warning(f"Odia TTS generation failed in IVR welcome, falling back to hi-IN <Say>: {tts_err}")
+
+                if odia_audio_ready:
+                    play_url = f"{clean_base_url}/api/tts/bulletin?{urlencode({'district': dist_name, 'lang': 'odia'})}"
+                    vr.play(play_url)
+                else:
+                    fallback_hi_prompt = (
+                        f"{dist_name} जिले के लिए WeatherGPT आपातकालीन मौसम चेतावनी। "
+                        f"वर्तमान चेतावनी स्तर {hazard_level} है। "
+                        f"तापमान {temp_val} डिग्री सेल्सियस, पवन गति {wind_spd_val} किलोमीटर प्रति घंटा, "
+                        f"और वर्षा {precip_val} मिलीमीटर दर्ज की गई है।"
+                    )
+                    vr.say(fallback_hi_prompt, voice="Polly.Aditi", language="hi-IN")
+            else:
+                # Initial Welcome Prompt (English)
+                welcome_prompt = (
+                    f"Emergency weather bulletin for {dist_name}. "
+                    f"Current hazard level is {hazard_level}. "
+                    f"Temperature is {temp_val} degree Celsius, "
+                    f"wind speed is {wind_spd_val} kilometers per hour, "
+                    f"with precipitation at {precip_val} millimeters."
+                )
+                vr.say(welcome_prompt, voice="Polly.Aditi", language="en-IN")
+
+            vr.pause(length=1)
+
+            # DTMF Gather for Language Selection (1=English, 2=Hindi)
             action_params = {
                 "district": dist_name,
                 "lat": f"{resolved_lat:.4f}",

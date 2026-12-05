@@ -24,6 +24,7 @@ from app.services.weather_service import weather_service, LocationNotFoundError
 from app.services.hazard_engine import evaluate_hazard_matrix, compute_agro_advisory, compute_marine_advisory, compute_urban_advisory
 from app.services.synthesizer import synthesize_bulletin
 from app.services.bhashini_service import bhashini_service
+from app.services.tts_service import tts_service
 from app.services.ivr_service import ivr_service
 from twilio.twiml.voice_response import VoiceResponse, Gather
 
@@ -392,13 +393,14 @@ async def ivr_welcome_endpoint(
     request: Request,
     district: Optional[str] = Query(None),
     lat: Optional[float] = Query(None),
-    lon: Optional[float] = Query(None)
+    lon: Optional[float] = Query(None),
+    lang: Optional[str] = Query(None)
 ):
     """
     2. POST & GET /api/ivr/welcome:
        - Responds with TwiML (VoiceResponse).
-       - Speaks an immediate dynamic emergency greeting for the detected district
-         (current hazard level, wind speed, precipitation from our WeatherGPT telemetry service).
+       - Speaks/plays an immediate dynamic emergency greeting for the detected district
+         (supports Odia neural TTS via <Play> or English/Hindi <Say>).
        - Prompts for language selection via DTMF Gather (num_digits=1, timeout=5):
          * Press 1 for English
          * Press 2 for Hindi (hi-IN)
@@ -408,6 +410,7 @@ async def ivr_welcome_endpoint(
         dist_name = district or await get_ivr_param(request, "district", "Khordha")
         raw_lat = lat or await get_ivr_param(request, "lat", None)
         raw_lon = lon or await get_ivr_param(request, "lon", None)
+        lang_param = lang or await get_ivr_param(request, "lang", "en")
 
         parsed_lat = float(raw_lat) if raw_lat is not None else None
         parsed_lon = float(raw_lon) if raw_lon is not None else None
@@ -417,7 +420,8 @@ async def ivr_welcome_endpoint(
             district=dist_name,
             lat=parsed_lat,
             lon=parsed_lon,
-            base_url=base_url
+            base_url=base_url,
+            language=lang_param
         )
         return Response(
             content=twiml_xml,
@@ -583,6 +587,104 @@ async def get_sos_events_endpoint(limit: int = Query(20, ge=1, le=100)):
             "count": 0,
             "events": []
         }
+
+
+@app.get("/api/tts/bulletin")
+async def stream_tts_bulletin(
+    district: str = Query("Khordha", description="Target Indian district (e.g., 'Khordha', 'Puri', 'Cuttack')"),
+    lang: str = Query("or", description="Target language: 'or'/'odia', 'hi'/'hindi', or 'en'/'english'")
+):
+    """
+    Neural Text-to-Speech (TTS) Audio Streaming Endpoint:
+    Synthesizes the localized meteorological bulletin using Microsoft Edge Neural TTS
+    (or-IN-SubhasiniNeural for Odia, hi-IN-SwaraNeural for Hindi, en-IN-NeerjaNeural for English)
+    and streams the cached MP3 directly for HTML5 <audio> and Twilio <Play>.
+    """
+    try:
+        location_data = await weather_service.resolve_coordinates(district.strip() or "Khordha")
+    except LocationNotFoundError as err:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(err))
+    except Exception as err:
+        logger.error(f"Geocoding failure in /api/tts/bulletin for district='{district}': {err}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Geocoding failure: {str(err)}")
+
+    lat = location_data["latitude"]
+    lon = location_data["longitude"]
+
+    try:
+        telemetry = await weather_service.get_live_metrics(lat, lon)
+    except Exception as err:
+        logger.error(f"Telemetry failure in /api/tts/bulletin for ({lat}, {lon}): {err}")
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"Telemetry fetch error: {str(err)}")
+
+    hazard_info = evaluate_hazard_matrix(
+        wind_speed=telemetry["wind_speed_kmh"],
+        wind_gusts=telemetry["wind_gusts_kmh"],
+        precipitation=telemetry["precipitation_mm"],
+        daily_rain=telemetry["daily_rain_total_mm"],
+        weather_code=telemetry["weather_code"],
+        temp=telemetry["temperature_c"]
+    )
+    agro_info = compute_agro_advisory(
+        wind_speed=telemetry["wind_speed_kmh"],
+        precipitation=telemetry["precipitation_mm"],
+        humidity=telemetry["humidity_percent"],
+        temp=telemetry["temperature_c"],
+        weather_code=telemetry["weather_code"],
+        alert_level=hazard_info["level"],
+        daily_rain=telemetry["daily_rain_total_mm"]
+    )
+    marine_info = compute_marine_advisory(
+        wind_speed=telemetry["wind_speed_kmh"],
+        wind_gusts=telemetry["wind_gusts_kmh"],
+        precipitation=telemetry["precipitation_mm"],
+        is_coastal=location_data["is_coastal"],
+        alert_level=hazard_info["level"],
+        daily_rain=telemetry["daily_rain_total_mm"]
+    )
+    urban_info = compute_urban_advisory(
+        wind_speed=telemetry["wind_speed_kmh"],
+        wind_gusts=telemetry["wind_gusts_kmh"],
+        precipitation=telemetry["precipitation_mm"],
+        daily_rain=telemetry["daily_rain_total_mm"],
+        temp=telemetry["temperature_c"],
+        humidity=telemetry["humidity_percent"],
+        weather_code=telemetry["weather_code"],
+        alert_level=hazard_info["level"]
+    )
+
+    multilingual = synthesize_bulletin(
+        location_data=location_data,
+        metrics=telemetry,
+        hazard=hazard_info,
+        agro=agro_info,
+        marine=marine_info,
+        language=lang,
+        urban=urban_info
+    )
+
+    tts_text = multilingual.get("tts_script") or multilingual.get("narrative") or ""
+    try:
+        mp3_path = await tts_service.synthesize_to_mp3(
+            text=tts_text,
+            district=location_data["name"],
+            lang=lang,
+            alert_level=hazard_info["level"]
+        )
+    except Exception as err:
+        logger.error(f"Neural TTS synthesis error for district='{district}', lang='{lang}': {err}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Neural TTS synthesis failed: {str(err)}"
+        )
+
+    norm_lang = tts_service.normalize_lang(lang)
+    safe_name = "".join(c if c.isalnum() else "_" for c in location_data["name"].lower()).strip("_") or "bulletin"
+    return FileResponse(
+        path=mp3_path,
+        media_type="audio/mpeg",
+        filename=f"weathergpt_{safe_name}_{norm_lang}.mp3"
+    )
 
 
 @app.post("/api/voice/tts")
@@ -840,7 +942,7 @@ async def health_check():
             "pipeline_id": bool(settings.bhashini_pipeline_id),
             "supported_voice_languages": ["en", "hi"]
         },
-        "supported_languages": ["en", "hi"],
+        "supported_languages": ["en", "hi", "or"],
         "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat()
     }
 

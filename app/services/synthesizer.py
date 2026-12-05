@@ -10,27 +10,27 @@ from typing import Dict, Any, Optional
 
 # Official WMO (World Meteorological Organization) Code Interpretations
 WMO_INTERPRETATIONS: Dict[int, Dict[str, str]] = {
-    0: {"en": "Clear sky", "hi": "साफ़ आसमान", "icon": "sun"},
-    1: {"en": "Mainly clear", "hi": "मुख्य रूप से साफ़", "icon": "sun-cloud"},
-    2: {"en": "Partly cloudy", "hi": "आंशिक रूप से बादलमय", "icon": "cloud-sun"},
-    3: {"en": "Overcast", "hi": "घने बादल", "icon": "cloud"},
-    45: {"en": "Fog", "hi": "कोहरा", "icon": "fog"},
-    48: {"en": "Depositing rime fog", "hi": "जमावदार कोहरा", "icon": "fog"},
-    51: {"en": "Light drizzle", "hi": "हल्की बूंदाबांदी", "icon": "drizzle"},
-    53: {"en": "Moderate drizzle", "hi": "मध्यम बूंदाबांदी", "icon": "drizzle"},
-    55: {"en": "Dense drizzle", "hi": "सघन बूंदाबांदी", "icon": "drizzle"},
-    61: {"en": "Slight rain", "hi": "हल्की वर्षा", "icon": "rain-light"},
-    63: {"en": "Moderate rain", "hi": "मध्यम वर्षा", "icon": "rain"},
-    65: {"en": "Heavy rain", "hi": "भारी वर्षा", "icon": "rain-heavy"},
-    71: {"en": "Slight snow fall", "hi": "हल्का हिमपात", "icon": "snow"},
-    73: {"en": "Moderate snow fall", "hi": "मध्यम हिमपात", "icon": "snow"},
-    75: {"en": "Heavy snow fall", "hi": "भारी हिमपात", "icon": "snow"},
-    80: {"en": "Slight rain showers", "hi": "हल्की बौछारें", "icon": "showers"},
-    81: {"en": "Moderate rain showers", "hi": "मध्यम बौछारें", "icon": "showers"},
-    82: {"en": "Violent rain showers", "hi": "तीव्र मूसलाधार बौछारें", "icon": "storm-heavy"},
-    95: {"en": "Thunderstorm", "hi": "गरज के साथ तूफ़ान / तड़ित झंझा", "icon": "thunder"},
-    96: {"en": "Thunderstorm with slight hail", "hi": "ओलावृष्टि के साथ तूफ़ान", "icon": "thunder-hail"},
-    99: {"en": "Thunderstorm with heavy hail", "hi": "भारी ओलावृष्टि के साथ तीव्र तूफ़ान", "icon": "thunder-hail-heavy"},
+    0: {"en": "Clear sky", "hi": "साफ़ आसमान", "or": "ନିର୍ମଳ ଆକାଶ", "icon": "sun"},
+    1: {"en": "Mainly clear", "hi": "मुख्य रूप से साफ़", "or": "ମୁଖ୍ୟତଃ ନିର୍ମଳ ଆକାଶ", "icon": "sun-cloud"},
+    2: {"en": "Partly cloudy", "hi": "आंशिक रूप से बादलमय", "or": "ଆଂଶିକ ମେଘୁଆ", "icon": "cloud-sun"},
+    3: {"en": "Overcast", "hi": "घने बादल", "or": "ଘନ ମେଘୁଆ", "icon": "cloud"},
+    45: {"en": "Fog", "hi": "कोहरा", "or": "କୁହୁଡ଼ି", "icon": "fog"},
+    48: {"en": "Depositing rime fog", "hi": "जमावदार कोहरा", "or": "ଘନ କୁହୁଡ଼ି", "icon": "fog"},
+    51: {"en": "Light drizzle", "hi": "हल्की बूंदाबांदी", "or": "ହାଲୁକା ଝିପିଝିପି ବର୍ଷା", "icon": "drizzle"},
+    53: {"en": "Moderate drizzle", "hi": "मध्यम बूंदाबांदी", "or": "ମଧ୍ୟମ ଝିପିଝିପି ବର୍ଷା", "icon": "drizzle"},
+    55: {"en": "Dense drizzle", "hi": "सघन बूंदाबांदी", "or": "ଘନ ଝିପିଝିପି ବର୍ଷା", "icon": "drizzle"},
+    61: {"en": "Slight rain", "hi": "हल्की वर्षा", "or": "ହାଲୁକା ବର୍ଷା", "icon": "rain-light"},
+    63: {"en": "Moderate rain", "hi": "मध्यम वर्षा", "or": "ମଧ୍ୟମ ବର୍ଷା", "icon": "rain"},
+    65: {"en": "Heavy rain", "hi": "भारी वर्षा", "or": "ପ୍ରବଳ ବର୍ଷା", "icon": "rain-heavy"},
+    71: {"en": "Slight snow fall", "hi": "हल्का हिमपात", "or": "ହାଲୁକା ତୁଷାରପାତ", "icon": "snow"},
+    73: {"en": "Moderate snow fall", "hi": "मध्यम हिमपात", "or": "ମଧ୍ୟମ ତୁଷାରପାତ", "icon": "snow"},
+    75: {"en": "Heavy snow fall", "hi": "भारी हिमपात", "or": "ପ୍ରବଳ ତୁଷାରପାତ", "icon": "snow"},
+    80: {"en": "Slight rain showers", "hi": "हल्की बौछारें", "or": "ହାଲୁକା ବର୍ଷା ଛିଟା", "icon": "showers"},
+    81: {"en": "Moderate rain showers", "hi": "मध्यम बौछारें", "or": "ମଧ୍ୟମ ବର୍ଷା ଛିଟା", "icon": "showers"},
+    82: {"en": "Violent rain showers", "hi": "तीव्र मूसलाधार बौछारें", "or": "ଅତି ପ୍ରବଳ ବର୍ଷା", "icon": "storm-heavy"},
+    95: {"en": "Thunderstorm", "hi": "गरज के साथ तूफ़ान / तड़ित झंझा", "or": "ବଜ୍ରପାତ ସହ ଝଡ଼ବର୍ଷା", "icon": "thunder"},
+    96: {"en": "Thunderstorm with slight hail", "hi": "ओलावृष्टि के साथ तूफ़ान", "or": "କୁଆପଥର ସହ ଝଡ଼ବର୍ଷା", "icon": "thunder-hail"},
+    99: {"en": "Thunderstorm with heavy hail", "hi": "भारी ओलावृष्टि के साथ तीव्र तूफ़ान", "or": "ପ୍ରବଳ କୁଆପଥର ସହ ଘୂର୍ଣ୍ଣିଝଡ଼", "icon": "thunder-hail-heavy"},
 }
 
 
@@ -54,9 +54,11 @@ def synthesize_bulletin(
     based strictly on deterministic meteorological ground truth.
     Dynamically switches between Marine directive (coastal) and Urban & Surface Transport advisory (inland).
     """
-    lang = language.lower()
-    if lang in ["hi", "hindi"]:
+    lang = (language or "en").strip().lower()
+    if lang in ["hi", "hi-in", "hindi"]:
         target_lang = "hi"
+    elif lang in ["or", "or-in", "odia", "oriya"]:
+        target_lang = "or"
     else:
         target_lang = "en"
 
@@ -138,7 +140,162 @@ def synthesize_bulletin(
             f"{geo_tts}"
         )
 
-    # 2. ENGLISH SYNTHESIS (Official Standard)
+    # 2. ODIA SYNTHESIS (ଓଡ଼ିଆ)
+    elif target_lang == "or":
+        level_upper = str(hazard.get("level", "GREEN")).upper()
+        if level_upper == "RED":
+            alert_title = "ଲାଲ ସତର୍କ ସୂଚନା (RED ALERT - ତୁରନ୍ତ ପଦକ୍ଷେପ ନିଅନ୍ତୁ)"
+            alert_inst = (
+                "ଅତ୍ୟନ୍ତ ଗୁରୁତର ପରିସ୍ଥିତି। ସମସ୍ତ ବାହ୍ୟ, କୃଷି ଏବଂ ବନ୍ଦର କାର୍ଯ୍ୟ ତୁରନ୍ତ ବନ୍ଦ କରନ୍ତୁ। "
+                "ତଳିଆ ଅଞ୍ଚଳରୁ ସୁରକ୍ଷିତ ସ୍ଥାନ କିମ୍ବା ବାତ୍ୟା ଆଶ୍ରୟସ୍ଥଳୀକୁ ଯାଆନ୍ତୁ।"
+            )
+            alert_level_or = "ଲାଲ ସତର୍କ ସୂଚନା"
+        elif level_upper == "ORANGE":
+            alert_title = "କମଳା ସତର୍କ ସୂଚନା (ORANGE ALERT - ପ୍ରସ୍ତୁତ ରୁହନ୍ତୁ)"
+            alert_inst = (
+                "ଜୀବନ ଏବଂ ସମ୍ପତ୍ତି ପ୍ରତି ଗୁରୁତର ବିପଦ ରହିଛି। ଅତ୍ୟାବଶ୍ୟକ ଜରୁରୀକାଳୀନ ସାମଗ୍ରୀ ପ୍ରସ୍ତୁତ ରଖନ୍ତୁ, "
+                "ଅନାବଶ୍ୟକ ଯାତ୍ରାରୁ ବିରତ ରୁହନ୍ତୁ ଏବଂ ପକ୍କା ଘରେ ସୁରକ୍ଷିତ ରୁହନ୍ତୁ।"
+            )
+            alert_level_or = "କମଳା ସତର୍କ ସୂଚନା"
+        elif level_upper == "YELLOW":
+            alert_title = "ହଳଦିଆ ସତର୍କ ସୂଚନା (YELLOW ALERT - ସତର୍କ ରୁହନ୍ତୁ)"
+            alert_inst = (
+                "ପାଣିପାଗ ସ୍ଥିତି ବିଗିଡ଼ିବାର ଆଶଙ୍କା ରହିଛି। ପାଣିପାଗ ବିଭାଗର ନିୟମିତ ସୂଚନା ଉପରେ ନଜର ରଖନ୍ତୁ। "
+                "ଖୋଲା ସ୍ଥାନ କିମ୍ବା ଗଛ ତଳେ ଆଶ୍ରୟ ନିଅନ୍ତୁ ନାହିଁ।"
+            )
+            alert_level_or = "ହଳଦିଆ ସତର୍କ ସୂଚନା"
+        else:
+            alert_title = "ସବୁଜ ସତର୍କ ସୂଚନା (GREEN ALERT - ସାଧାରଣ ପାଣିପାଗ)"
+            alert_inst = (
+                "କୌଣସି ପ୍ରତିକୂଳ ପାଣିପାଗ ସତର୍କତା ନାହିଁ। ଦୈନନ୍ଦିନ କୃଷି, ସାମୁଦ୍ରିକ ଏବଂ ପରିବହନ କାର୍ଯ୍ୟ "
+                "ସାଧାରଣ ଭାବରେ ସୁରକ୍ଷିତ ଭାବରେ ଜାରି ରହିପାରିବ।"
+            )
+            alert_level_or = "ସବୁଜ ସତର୍କ ସୂଚନା"
+
+        # Conditional Agromet directives in Odia
+        spray_status = str(agro.get("spraying_status", "OPTIMAL")).upper()
+        if spray_status == "UNSAFE":
+            agro_spray_or = (
+                "କୀଟନାଶକ ସିଞ୍ଚନରୁ ବିରତ ରୁହନ୍ତୁ: ସକ୍ରିୟ ବର୍ଷା ଏବଂ ଅଧିକ ଆର୍ଦ୍ରତା କାରଣରୁ ଔଷଧ ଧୋଇଯିବାର ଆଶଙ୍କା ଅଛି; "
+                "ପାଗ ଶୁଖିଲା ହେବା ପର୍ଯ୍ୟନ୍ତ ସିଞ୍ଚନ ସ୍ଥଗିତ ରଖନ୍ତୁ।"
+            )
+        elif spray_status == "CAUTION":
+            agro_spray_or = (
+                f"ସତର୍କତା (ପବନର ବେଗ {wind_spd:.1f} km/h): ପବନ ଅଧିକ ଥିବାରୁ କୀଟନାଶକ ସିଞ୍ଚନ ସ୍ଥଗିତ ରଖନ୍ତୁ।"
+            )
+        else:
+            agro_spray_or = (
+                f"ଉପଯୁକ୍ତ ସମୟ (ପବନ {wind_spd:.1f} km/h, ଶୁଖିଲା ପାଗ): କୀଟନାଶକ ଓ ପୋଷକ ତତ୍ତ୍ୱ ସିଞ୍ଚନ ପାଇଁ ଅନୁକୂଳ।"
+            )
+
+        if precip >= 10.0 or daily_rain >= 15.0:
+            agro_irr_or = "କ୍ଷେତରେ ଜଳସେଚନ ତୁରନ୍ତ ବନ୍ଦ କରନ୍ତୁ ଏବଂ ଅତିରିକ୍ତ ଜଳ ନିଷ୍କାସନ ପାଇଁ ନାଳ ସଫା ରଖନ୍ତୁ।"
+        elif temp >= 38.0:
+            agro_irr_or = "ଅଧିକ ତାପମାତ୍ରା ଯୋଗୁଁ ସକାଳ କିମ୍ବା ସନ୍ଧ୍ୟା ସମୟରେ ହାଲୁକା ଜଳସେଚନ କରନ୍ତୁ।"
+        else:
+            agro_irr_or = "ମାଟିରେ ପର୍ଯ୍ୟାପ୍ତ ଆର୍ଦ୍ରତା ରହିଛି। ନିୟମିତ ବ୍ୟବଧାନରେ ସାଧାରଣ ଜଳସେଚନ ଜାରି ରଖନ୍ତୁ।"
+
+        is_adverse_harvest_or = (
+            level_upper in ["YELLOW", "ORANGE", "RED"]
+            or precip > 0.0
+            or daily_rain > 0.0
+            or humidity > 80.0
+            or wind_spd > 35.0
+            or weather_code in [80, 81, 82, 95, 96, 99]
+        )
+        if is_adverse_harvest_or:
+            agro_harv_or = (
+                "ଫସଲ ଅମଳ ଏବଂ ଖରାରେ ଶୁଖାଇବାରୁ ସମ୍ପୂର୍ଣ୍ଣ ବିରତ ରୁହନ୍ତୁ: ଅଧିକ ଆର୍ଦ୍ରତା ଓ ଝଡ଼ବର୍ଷା ଆଶଙ୍କା ଥିବାରୁ "
+                "ଅମଳ ହୋଇଥିବା ଫସଲକୁ ତୁରନ୍ତ ଜଳପ୍ରତିରୋଧୀ ପାଲରେ ଘୋଡ଼ାଇ ରଖନ୍ତୁ।"
+            )
+        else:
+            agro_harv_or = "ଫସଲ ଅମଳ, ମଳା ଏବଂ ଖରାରେ ଶୁଖାଇବା ପାଇଁ ପାଗ ସମ୍ପୂର୍ଣ୍ଣ ଅନୁକୂଳ ରହିଛି।"
+
+        # Conditional Coastal vs Inland directives in Odia
+        if is_coastal:
+            marine_status = str(marine.get("status", "SAFE")).upper()
+            if marine_status in ["CRITICAL HAZARD", "WARNING"] or level_upper in ["RED", "ORANGE"]:
+                marine_sea_or = f"ଅଶାନ୍ତ ସମୁଦ୍ର (ସ୍ଥିର ପବନ: {wind_spd:.1f} km/h, ଝଟକା ପବନ: {wind_gusts:.1f} km/h)"
+                marine_adv_or = (
+                    "ମତ୍ସ୍ୟଜୀବୀ ସତର୍କ ସୂଚନା: ଗୁରୁତର ପାଣିପାଗ ସତର୍କତା ଜାରି ହୋଇଥିବାରୁ ମତ୍ସ୍ୟଜୀବୀମାନେ ସମୁଦ୍ର ଭିତରକୁ ଯାଆନ୍ତୁ ନାହିଁ "
+                    "ଏବଂ ଡଙ୍ଗାଗୁଡ଼ିକୁ ବନ୍ଦରରେ ସୁରକ୍ଷିତ ବାନ୍ଧି ରଖନ୍ତୁ।"
+                )
+            elif marine_status == "CAUTION" or level_upper == "YELLOW" or max(precip, daily_rain) > 10.0:
+                marine_sea_or = f"ମଧ୍ୟମରୁ ଝଡ଼ବର୍ଷା ପରିସ୍ଥିତି (ସ୍ଥିର ପବନ: {wind_spd:.1f} km/h, ଝଟକା ପବନ: {wind_gusts:.1f} km/h)"
+                marine_adv_or = (
+                    "ସତର୍କତା ପରାମର୍ଶ: ଝଡ଼ବର୍ଷା ସୂଚନା ଉପରେ ନଜର ରଖନ୍ତୁ ଏବଂ ଉପକୂଳ ନିକଟରେ ରୁହନ୍ତୁ।"
+                )
+            else:
+                marine_sea_or = f"ଶାନ୍ତ ସମୁଦ୍ର (ସ୍ଥିର ପବନ: {wind_spd:.1f} km/h, ଝଟକା ପବନ: {wind_gusts:.1f} km/h)"
+                marine_adv_or = "ମାଛ ଧରିବା ପାଇଁ ସୁରକ୍ଷିତ। ସମୁଦ୍ର ଶାନ୍ତ ରହିଛି ଏବଂ ଉପକୂଳ ଓ ଗଭୀର ସମୁଦ୍ର କାର୍ଯ୍ୟ ପାଇଁ ପାଗ ଅନୁକୂଳ ଅଛି।"
+
+            geo_section = (
+                f"⚓ ଉପକୂଳବର୍ତ୍ତୀ ଓ ମତ୍ସ୍ୟଜୀବୀ ସୁରକ୍ଷା ନିର୍ଦ୍ଦେଶାବଳୀ (INCOIS / IMD):\n"
+                f"  • ସମୁଦ୍ରର ସ୍ଥିତି: {marine_sea_or}\n"
+                f"  • ସାମୁଦ୍ରିକ ନିର୍ଦ୍ଦେଶ: {marine_adv_or}\n"
+            )
+            geo_tts = f"ମତ୍ସ୍ୟଜୀବୀଙ୍କ ପାଇଁ ନିର୍ଦ୍ଦେଶ: {marine_adv_or}"
+        else:
+            max_rain_or = max(precip, daily_rain)
+            if weather_code in [45, 48]:
+                u_vis_or = "ଘନ କୁହୁଡ଼ି ଯୋଗୁଁ ରାସ୍ତା ଦୃଶ୍ୟମାନ କମ୍ ଅଛି। ଫଗ୍ ଲ୍ୟାମ୍ପ ବ୍ୟବହାର କରନ୍ତୁ ଏବଂ ଧୀରେ ଗାଡ଼ି ଚଳାନ୍ତୁ।"
+            elif max_rain_or >= 35.5 or weather_code in [82, 95, 96, 99]:
+                u_vis_or = "ପ୍ରବଳ ବର୍ଷା ଯୋଗୁଁ ରାସ୍ତାରେ ଦୃଶ୍ୟମାନ କମ୍ ଏବଂ ଖସଡ଼ା ପରିସ୍ଥିତି ରହିଛି। ଅନାବଶ୍ୟକ ଯାତ୍ରା ଟାଳନ୍ତୁ।"
+            elif max_rain_or > 0.0:
+                u_vis_or = f"ଓଦା ଏବଂ ଖସଡ଼ା ରାସ୍ତା (ବର୍ଷା: {max_rain_or:.1f} mm)। ମୋଡ଼ ଓ ଛକ ସ୍ଥାନରେ ସତର୍କତାର ସହ ଗାଡ଼ି ଚଳାନ୍ତୁ।"
+            else:
+                u_vis_or = "ରାସ୍ତା ଦୃଶ୍ୟମାନ ସ୍ୱାଭାବିକ ରହିଛି। ସଡ଼କ ପରିବହନ ସୁରୁଖୁରୁରେ ଚାଲିଛି।"
+
+            if max_rain_or >= 15.5:
+                u_water_or = "ତଳିଆ ଅଞ୍ଚଳ ଏବଂ ଅଣ୍ଡରପାସରେ ଜଳବନ୍ଦୀ ଆଶଙ୍କା ରହିଛି। ବିକଳ୍ପ ରାସ୍ତା ବ୍ୟବହାର କରନ୍ତୁ।"
+            else:
+                u_water_or = "ଜଳବନ୍ଦୀର କୌଣସି ଆଶଙ୍କା ନାହିଁ। ସହରୀ ଡ୍ରେନେଜ୍ ବ୍ୟବସ୍ଥା ସ୍ୱାଭାବିକ ଅଛି।"
+
+            if wind_gusts >= 35.0 or wind_spd >= 25.0:
+                u_wind_or = f"ଝଟକା ପବନ ({wind_gusts:.1f} km/h) ଯୋଗୁଁ ବିଜୁଳି ଖୁଣ୍ଟ ଓ ଦୁର୍ବଳ ଗଛଠାରୁ ଦୂରରେ ରୁହନ୍ତୁ।"
+            else:
+                u_wind_or = f"ପବନ ସ୍ଥିତି ସ୍ୱାଭାବିକ ({wind_spd:.1f} km/h)। ବିଜୁଳି ତାର ଓ ଭିତ୍ତିଭୂମି ସୁରକ୍ଷିତ ଅଛି।"
+
+            geo_section = (
+                f"🚦 ସହରୀ ଓ ସଡ଼କ ପରିବହନ / ଭିତ୍ତିଭୂମି ସୁରକ୍ଷା ପରାମର୍ଶ (NDMA / MoRTH):\n"
+                f"  • ରାସ୍ତା ଦୃଶ୍ୟମାନ ଓ ଯାତାୟାତ: {u_vis_or}\n"
+                f"  • ଜଳବନ୍ଦୀ ଓ ନିଷ୍କାସନ ସ୍ଥିତି: {u_water_or}\n"
+                f"  • ବିଜୁଳି ତାର ଓ ପବନ ସୁରକ୍ଷା: {u_wind_or}\n"
+            )
+            geo_tts = f"ସଡ଼କ ପରିବହନ ସତର୍କତା: {u_vis_or} {u_water_or}"
+
+        narrative = (
+            f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"  WeatherGPT — ପାଣିପାଗ ପରାମର୍ଶ ଏବଂ ବିପର୍ଯ୍ୟୟ ସତର୍କ ସୂଚନା\n"
+            f"  (IMD / NDMA Protocol Standard | SIH26068)\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
+            f"📍 ଜିଲ୍ଲା / ପାଣିପାଗ କେନ୍ଦ୍ର: {place_name} ({state_name})\n"
+            f"🌡️ ତାପମାତ୍ରା: {temp:.1f}°C (ଅନୁଭୂତ: {apparent_temp:.1f}°C) | 💧 ଆର୍ଦ୍ରତା: {humidity}%\n"
+            f"💨 ସ୍ଥିର ପବନ (10m): {wind_spd:.1f} km/h | ଝଟକା ପବନ: {wind_gusts:.1f} km/h (ଦିଗ: {wind_dir}°)\n"
+            f"🌧️ ୨୪ ଘଣ୍ଟାର ମୋଟ ବର୍ଷା: {daily_rain:.1f} mm (ବର୍ତ୍ତମାନ ହାର: {precip:.1f} mm/h)\n"
+            f"☁️ ଆକାଶର ସ୍ଥିତି: {condition_text}\n\n"
+            f"🚨 ସତର୍କ ସୂଚନା ସ୍ତର: {alert_title}\n"
+            f"📌 ଜରୁରୀ ନିର୍ଦ୍ଦେଶାବଳୀ: {alert_inst}\n\n"
+            f"🌾 କୃଷି ପାଣିପାଗ ପରାମର୍ଶ (GKMS / ICAR):\n"
+            f"  • କୀଟନାଶକ ସିଞ୍ଚନ: {agro_spray_or}\n"
+            f"  • ଜଳସେଚନ ପରିଚାଳନା: {agro_irr_or}\n"
+            f"  • ଫସଲ ଅମଳ ଓ ସଂରକ୍ଷଣ: {agro_harv_or}\n\n"
+            f"{geo_section}\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"ପ୍ରମାଣୀକରଣ: WeatherGPT ନିଷ୍ପତ୍ତି ସହାୟତା ପ୍ରଣାଳୀ (IMD / NDMA Protocol Standard | SIH26068)"
+        )
+
+        tts_script = (
+            f"{place_name}, {state_name} ପାଇଁ WeatherGPT ପାଣିପାଗ ସତର୍କ ସୂଚନା। "
+            f"ବର୍ତ୍ତମାନ ତାପମାତ୍ରା {temp:.1f} ଡିଗ୍ରୀ ସେଲସିୟସ ଏବଂ ପାଗ {condition_text} ରହିଛି। "
+            f"ପବନର ବେଗ ଘଣ୍ଟା ପ୍ରତି {wind_spd:.1f} କିଲୋମିଟର ଏବଂ ଝଟକା ପବନ {wind_gusts:.1f} କିଲୋମିଟର ରହିଛି। "
+            f"ଗତ ୨୪ ଘଣ୍ଟାରେ {daily_rain:.1f} ମିଲିମିଟର ବର୍ଷା ରେକର୍ଡ କରାଯାଇଛି। "
+            f"ସତର୍କ ସୂଚନା ସ୍ତର ହେଉଛି {alert_level_or}। {alert_inst} "
+            f"କୃଷି ପରାମର୍ଶ: {agro_spray_or} {agro_harv_or} "
+            f"{geo_tts}"
+        )
+
+    # 3. ENGLISH SYNTHESIS (Official Standard)
     else:
         alert_title = hazard["title_en"]
         alert_inst = hazard["instructions_en"]
@@ -200,15 +357,6 @@ def synthesize_bulletin(
             f"Agricultural directive: {agro_spray} {agro_harv} "
             f"{geo_tts}"
         )
-
-    return {
-        "language": target_lang,
-        "condition_text": condition_text,
-        "narrative": narrative,
-        "tts_script": tts_script,
-        "alert_title": alert_title,
-        "alert_instructions": alert_inst
-    }
 
     return {
         "language": target_lang,

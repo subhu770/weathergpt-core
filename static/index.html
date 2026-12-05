@@ -256,6 +256,7 @@
                     <select id="langSelect" onchange="onLanguageChange(this.value)" class="w-full bg-slate-50 border border-slate-300 text-slate-900 text-sm rounded px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-blue-800 focus:border-blue-800 transition font-medium">
                         <option value="en" selected>English (Official Standard)</option>
                         <option value="hi">हिन्दी (Hindi)</option>
+                        <option value="or">ଓଡ଼ିଆ (Odia)</option>
                     </select>
                 </div>
 
@@ -978,6 +979,7 @@
                     <select id="telecomLangSelect" class="w-full bg-slate-50 border border-slate-300 text-slate-900 text-xs rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-800 focus:border-blue-800 font-medium">
                         <option value="en" selected>English (Official Standard)</option>
                         <option value="hi">हिन्दी (Hindi)</option>
+                        <option value="or">ଓଡ଼ିଆ (Odia)</option>
                     </select>
                 </div>
 
@@ -1158,6 +1160,8 @@
         // Language Dropdown Change Handler
         function onLanguageChange(lang) {
             currentLanguage = lang;
+            const telecomLangSelect = document.getElementById("telecomLangSelect");
+            if (telecomLangSelect) telecomLangSelect.value = lang;
             fetchWeatherData();
         }
 
@@ -1494,8 +1498,8 @@
                 phoneInput.value = savedPhone || "7735529862";
             }
             const savedLang = localStorage.getItem('weathergpt_telecom_lang');
-            if (savedLang && langSelect) {
-                langSelect.value = savedLang;
+            if (langSelect) {
+                langSelect.value = currentLanguage || savedLang || "en";
             }
 
             // Permanent Hard-Lock: SMS is always enabled & disabled from user mutation
@@ -1687,7 +1691,7 @@
             const recipientNumber = phoneToCall;
             const currentDistrict = currentLocation || "Khordha";
             const district = currentDistrict;
-            const lang = currentLanguage || "en";
+            const lang = document.getElementById("telecomLangSelect")?.value || document.getElementById("langSelect")?.value || currentLanguage || "en";
             const condition = latestApiResponse?.telemetry?.condition || "Heavy Precipitation & Gusty Winds";
 
             const multiBtn = document.getElementById("multichannelAlertBtn");
@@ -2034,7 +2038,7 @@
             }
             const phoneToCall = `+${digitsOnly}`;
             const district = currentLocation || "Khordha";
-            const lang = currentLanguage || "en";
+            const lang = document.getElementById("telecomLangSelect")?.value || document.getElementById("langSelect")?.value || currentLanguage || "en";
 
             const modalBtn = document.getElementById("modalIvrCallBtn");
             const modalBtnText = document.getElementById("modalIvrBtnText");
@@ -2520,7 +2524,7 @@
             const coastal = data.coastal_advisory;
             const urban = data.urban_advisory || {};
             const multi = data.multilingual;
-            const lang = currentLanguage || "en";
+            const lang = document.getElementById("telecomLangSelect")?.value || document.getElementById("langSelect")?.value || currentLanguage || "en";
 
             // 1. Update Key Meteorological Metric Grid
             document.getElementById("tempValue").textContent = telemetry.temperature_c.toFixed(1);
@@ -2920,6 +2924,8 @@
          * 3. Plays base64 audio via HTML5 Audio object.
          * 4. If Bhashini is unconfigured or times out, seamlessly falls back to acoustically-tuned Web Speech API.
          */
+        let currentAudioObjectUrl = null;
+
         async function speakAdvisory() {
             if (!latestApiResponse || !latestApiResponse.multilingual) return;
 
@@ -2934,7 +2940,8 @@
             }
 
             const rawScript = latestApiResponse.multilingual.tts_script || latestApiResponse.multilingual.narrative;
-            const targetLang = currentLanguage;
+            const targetLang = document.getElementById("langSelect")?.value || currentLanguage || "en";
+            const targetDistrict = latestApiResponse.city || currentLocation || "Khordha";
             const cleanScript = normalizeTextForSpeech(rawScript, targetLang);
 
             // UI: Show synthesizing indicator
@@ -2944,32 +2951,69 @@
             playBtn.disabled = true;
 
             try {
-                // 1. Call Backend Bhashini TTS Service
-                const response = await fetch("/api/voice/tts", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        text: cleanScript,
-                        language: targetLang
-                    })
-                });
+                // 1. Primary: Fetch Neural TTS MP3 stream from /api/tts/bulletin (edge-tts)
+                const ttsUrl = `/api/tts/bulletin?district=${encodeURIComponent(targetDistrict)}&lang=${encodeURIComponent(targetLang)}`;
+                const response = await fetch(ttsUrl);
 
                 if (response.ok) {
-                    const data = await response.json();
-                    if (data.status === "success" && data.audio_content && !data.fallback) {
-                        playBhashiniAudio(data.audio_content);
+                    const audioBlob = await response.blob();
+                    if (audioBlob && audioBlob.size > 0) {
+                        playNeuralAudioBlob(audioBlob, targetLang);
                         return;
                     }
                 }
             } catch (err) {
-                console.warn("Bhashini TTS network request encountered exception, proceeding to Web Speech fallback:", err);
+                console.warn("Neural TTS endpoint request failed, falling back to Web Speech API:", err);
             } finally {
                 playBtn.disabled = false;
+                if (!isSpeaking) {
+                    btnText.textContent = "Play Audio Bulletin";
+                }
             }
 
-            // 2. Seamless Fallback: Acoustically-Tuned Browser Web Speech API
-            console.info("Activating client-side acoustically-tuned Web Speech API fallback.");
+            // 2. Fallback only on network/server failure: Browser Web Speech API
+            console.info("Activating client-side Web Speech API fallback.");
             speakWithWebSpeech(cleanScript);
+        }
+
+        /**
+         * Play synthesized Neural TTS MP3 Blob via HTML5 Audio object.
+         */
+        function playNeuralAudioBlob(audioBlob, langCode = "en") {
+            stopTTS();
+            currentAudioSource = "neural_tts";
+
+            currentAudioObjectUrl = URL.createObjectURL(audioBlob);
+            currentAudioElement = new Audio(currentAudioObjectUrl);
+
+            currentAudioElement.onplay = () => {
+                isSpeaking = true;
+                isPaused = false;
+                updateTTSUI(true, "neural_tts", langCode);
+            };
+
+            currentAudioElement.onended = () => {
+                isSpeaking = false;
+                isPaused = false;
+                currentAudioSource = "none";
+                if (currentAudioObjectUrl) {
+                    URL.revokeObjectURL(currentAudioObjectUrl);
+                    currentAudioObjectUrl = null;
+                }
+                updateTTSUI(false);
+            };
+
+            currentAudioElement.onerror = (e) => {
+                console.warn("Neural TTS HTML5 Audio playback error:", e);
+                const scriptText = latestApiResponse?.multilingual?.tts_script || "";
+                speakWithWebSpeech(normalizeTextForSpeech(scriptText, currentLanguage));
+            };
+
+            currentAudioElement.play().catch((err) => {
+                console.warn("HTML5 Audio play interrupted or blocked by browser autoplay policy:", err);
+                const scriptText = latestApiResponse?.multilingual?.tts_script || "";
+                speakWithWebSpeech(normalizeTextForSpeech(scriptText, currentLanguage));
+            });
         }
 
         /**
@@ -3081,21 +3125,21 @@
         }
 
         function resumeTTS() {
-            if (currentAudioSource === "bhashini" && currentAudioElement) {
+            if ((currentAudioSource === "neural_tts" || currentAudioSource === "bhashini") && currentAudioElement) {
                 currentAudioElement.play();
                 isPaused = false;
-                updateTTSUI(true, "bhashini");
+                updateTTSUI(true, currentAudioSource, currentLanguage);
             } else if (currentAudioSource === "web_speech" && speechSynth) {
                 speechSynth.resume();
                 isPaused = false;
-                updateTTSUI(true, "web_speech");
+                updateTTSUI(true, "web_speech", currentLanguage);
             }
         }
 
         function togglePauseTTS() {
             if (!isSpeaking) return;
 
-            if (currentAudioSource === "bhashini" && currentAudioElement) {
+            if ((currentAudioSource === "neural_tts" || currentAudioSource === "bhashini") && currentAudioElement) {
                 if (currentAudioElement.paused) {
                     currentAudioElement.play();
                     isPaused = false;
@@ -3125,6 +3169,10 @@
                 currentAudioElement.currentTime = 0;
                 currentAudioElement = null;
             }
+            if (currentAudioObjectUrl) {
+                URL.revokeObjectURL(currentAudioObjectUrl);
+                currentAudioObjectUrl = null;
+            }
             if (speechSynth && speechSynth.speaking) {
                 speechSynth.cancel();
             }
@@ -3135,7 +3183,7 @@
             updateTTSUI(false);
         }
 
-        function updateTTSUI(speaking, source = "bhashini") {
+        function updateTTSUI(speaking, source = "neural_tts", langCode = "en") {
             const wave = document.getElementById("audioWave");
             const playBtn = document.getElementById("ttsPlayBtn");
             const pauseBtn = document.getElementById("ttsPauseBtn");
@@ -3151,9 +3199,16 @@
                 btnText.textContent = "Playing Audio...";
                 playBtn.classList.replace("bg-[#1e3a8a]", "bg-blue-950");
                 if (attribution) {
-                    attribution.textContent = source === "bhashini" 
-                        ? "Audio Engine: Bhashini Indic Speech Synthesis (National AI Portal)" 
-                        : "Audio Engine: Web Speech API (Browser Fallback)";
+                    if (source === "neural_tts") {
+                        const voiceTag = (langCode === "or" || langCode === "odia")
+                            ? "or-IN-SubhasiniNeural (Odia)"
+                            : (langCode === "hi" ? "hi-IN-SwaraNeural (Hindi)" : "en-IN-NeerjaNeural (English)");
+                        attribution.textContent = `Audio Engine: Neural TTS (${voiceTag})`;
+                    } else if (source === "bhashini") {
+                        attribution.textContent = "Audio Engine: Bhashini Indic Speech Synthesis (National AI Portal)";
+                    } else {
+                        attribution.textContent = "Audio Engine: Web Speech API (Browser Fallback)";
+                    }
                 }
             } else {
                 wave.classList.add("hidden");
