@@ -148,6 +148,39 @@
     <!-- Main Operational Dashboard Container -->
     <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
 
+        <!-- Flashing Active Citizen SOS Rescue Alert Banner -->
+        <section id="activeSosBanner" class="hidden bg-red-600 text-white border-2 border-red-800 rounded-xl p-4 shadow-lg animate-pulse">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div class="flex items-start space-x-3">
+                    <div class="p-2 rounded-lg bg-red-800 text-amber-300 flex-shrink-0">
+                        <i data-lucide="siren" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="px-2 py-0.5 rounded bg-white text-red-700 font-extrabold text-[11px] uppercase tracking-wider">
+                                CRITICAL SOS
+                            </span>
+                            <h2 class="text-sm sm:text-base font-extrabold uppercase tracking-wide">
+                                ACTIVE CITIZEN SOS RESCUE ALERT
+                            </h2>
+                        </div>
+                        <p id="activeSosDetails" class="text-xs sm:text-sm text-red-50 mt-1 font-medium">
+                            Citizen requested immediate rescue via IVR DTMF Keypad '2'. OSDMA response required.
+                        </p>
+                    </div>
+                </div>
+                <button
+                    type="button"
+                    id="ackSosBtn"
+                    onclick="acknowledgeActiveSos()"
+                    class="px-4 py-2 rounded-lg bg-white hover:bg-red-50 text-red-700 font-bold text-xs shadow-md transition flex items-center gap-1.5 flex-shrink-0 self-start md:self-center"
+                >
+                    <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                    <span>Mark Dispatched / Acknowledge</span>
+                </button>
+            </div>
+        </section>
+
         <!-- Operational Filter & Dynamic Geocoding Query Section -->
         <section class="bg-white border border-slate-200 rounded-lg shadow-sm p-4 sm:p-5">
             <div class="border-b border-slate-200 pb-3 mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -770,7 +803,25 @@
                             </div>
                         </div>
 
-                        <div class="flex items-center space-x-2">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button 
+                                type="button"
+                                onclick="simulateCitizenDtmf('1')" 
+                                class="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-semibold text-xs flex items-center gap-1.5 transition shadow-xs"
+                                title="Simulate Citizen pressing 1 (Safe) on IVR call"
+                            >
+                                <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+                                <span>Simulate Citizen Press 1 (Safe)</span>
+                            </button>
+                            <button 
+                                type="button"
+                                onclick="simulateCitizenDtmf('2')" 
+                                class="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-800 border border-red-300 font-semibold text-xs flex items-center gap-1.5 transition shadow-xs"
+                                title="Simulate Citizen pressing 2 (SOS Rescue) on IVR call"
+                            >
+                                <i data-lucide="siren" class="w-3.5 h-3.5"></i>
+                                <span>Simulate Citizen Press 2 (SOS Rescue)</span>
+                            </button>
                             <button 
                                 onclick="dispatchMultichannelAlert()" 
                                 class="px-3 py-1.5 rounded-lg bg-[#1e3a8a] hover:bg-blue-900 text-white font-semibold text-xs flex items-center gap-1.5 transition shadow-sm"
@@ -1090,6 +1141,7 @@
             updateNotificationButtonUI();
             initAutoGeolocationOnLoad();
             renderAlertLogsTable();
+            startAlertLogsPolling();
         });
 
         // Register Service Worker for Web Push & PWA Notifications
@@ -1201,7 +1253,7 @@
             if (window.lucide) lucide.createIcons();
         }
 
-        // Alert Dispatch Session Audit Logs
+        // Alert Dispatch Session Audit Logs & Live Two-Way Citizen SOS Feed
         let alertDispatchLogs = [
             {
                 timestamp: new Date().toLocaleTimeString('en-IN', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Kolkata' }) + ' IST',
@@ -1211,21 +1263,104 @@
                 status: "STANDBY / READY"
             }
         ];
+        let backendAlertLogs = [];
+        let activeSosEventId = null;
+
+        function startAlertLogsPolling() {
+            pollAlertLogs();
+            setInterval(pollAlertLogs, 5000);
+        }
+
+        async function pollAlertLogs() {
+            try {
+                const res = await fetch("/api/alerts/logs?limit=30");
+                if (!res.ok) return;
+                const data = await res.json();
+                const logs = data.logs || [];
+
+                backendAlertLogs = logs.map(ev => {
+                    const dt = ev.timestamp ? new Date(ev.timestamp) : new Date();
+                    const ts = dt.toLocaleTimeString('en-IN', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Kolkata' }) + ' IST';
+                    const coords = ev.coordinates ? ` (${ev.coordinates.latitude}°N, ${ev.coordinates.longitude}°E)` : "";
+                    return {
+                        timestamp: ts,
+                        district: `${ev.district || "Khordha"}${coords}`,
+                        alertLevel: ev.priority || ev.dispatch_priority || "NORMAL",
+                        channel: `${ev.channel || "Twilio IVR DTMF"} (${ev.phone || ev.phone_number || "+91"})`,
+                        status: ev.status || "LOGGED",
+                        eventId: ev.event_id
+                    };
+                });
+
+                const banner = document.getElementById("activeSosBanner");
+                const details = document.getElementById("activeSosDetails");
+                if (data.active_sos && banner && details) {
+                    const sos = data.active_sos;
+                    activeSosEventId = sos.event_id;
+                    const latStr = sos.coordinates?.latitude ?? "--";
+                    const lonStr = sos.coordinates?.longitude ?? "--";
+                    details.textContent = `District: ${sos.district} (${latStr}°N, ${lonStr}°E) | Citizen Phone: ${sos.phone || sos.phone_number} | Agency: ${sos.responding_agency || "OSDMA"} | Event: ${sos.event_id}`;
+                    banner.classList.remove("hidden");
+                } else if (banner) {
+                    activeSosEventId = null;
+                    banner.classList.add("hidden");
+                }
+
+                renderAlertLogsTable();
+            } catch (err) {
+                console.debug("Alert logs poll error:", err);
+            }
+        }
+
+        async function simulateCitizenDtmf(digit) {
+            const district = currentLocation || "Khordha";
+            const lang = document.getElementById("langSelect")?.value || currentLanguage || "odia";
+            try {
+                const res = await fetch("/api/ivr/simulate-sos", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        district: district,
+                        digit: digit,
+                        language: lang
+                    })
+                });
+                if (res.ok) {
+                    await pollAlertLogs();
+                }
+            } catch (err) {
+                console.error("Failed to simulate DTMF:", err);
+            }
+        }
+
+        async function acknowledgeActiveSos() {
+            try {
+                await fetch("/api/alerts/acknowledge", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ event_id: activeSosEventId })
+                });
+                await pollAlertLogs();
+            } catch (err) {
+                console.error("Failed to acknowledge SOS:", err);
+            }
+        }
 
         function renderAlertLogsTable() {
             const tbody = document.getElementById("alertLogsTableBody");
             const badge = document.getElementById("alertLogsCountBadge");
             if (!tbody) return;
-            
-            if (badge) badge.textContent = alertDispatchLogs.length;
 
-            if (alertDispatchLogs.length === 0) {
+            const combinedLogs = [...backendAlertLogs, ...alertDispatchLogs];
+            if (badge) badge.textContent = combinedLogs.length;
+
+            if (combinedLogs.length === 0) {
                 tbody.innerHTML = `
                     <tr>
                         <td colspan="5" class="px-4 py-8 text-center text-slate-400">
                             <i data-lucide="inbox" class="w-8 h-8 mx-auto mb-2 opacity-40"></i>
                             <p class="font-medium text-slate-600">No alerts dispatched in this session yet.</p>
-                            <p class="text-xs text-slate-500 mt-0.5">Dispatched SMS, IVR voice calls, and browser notifications will appear here.</p>
+                            <p class="text-xs text-slate-500 mt-0.5">Dispatched SMS, IVR voice calls, and citizen DTMF responses will appear here.</p>
                         </td>
                     </tr>
                 `;
@@ -1233,15 +1368,15 @@
                 return;
             }
 
-            tbody.innerHTML = alertDispatchLogs.map(log => {
+            tbody.innerHTML = combinedLogs.map(log => {
                 let badgeClass = "bg-emerald-100 text-emerald-800 border-emerald-300";
-                if (log.alertLevel === "RED") badgeClass = "bg-red-100 text-red-800 border-red-300";
-                else if (log.alertLevel === "ORANGE") badgeClass = "bg-orange-100 text-orange-800 border-orange-300";
+                if (log.alertLevel === "RED" || log.alertLevel === "CRITICAL") badgeClass = "bg-red-100 text-red-800 border-red-300";
+                else if (log.alertLevel === "ORANGE" || log.alertLevel === "HIGH") badgeClass = "bg-orange-100 text-orange-800 border-orange-300";
                 else if (log.alertLevel === "YELLOW") badgeClass = "bg-amber-100 text-amber-800 border-amber-300";
 
                 let statusClass = "text-emerald-700 bg-emerald-50 border-emerald-200";
-                if (log.status.includes("FAILED")) statusClass = "text-red-700 bg-red-50 border-red-200";
-                else if (log.status.includes("STANDBY") || log.status.includes("DISPATCHING")) statusClass = "text-blue-700 bg-blue-50 border-blue-200";
+                if (log.status.includes("SOS RESCUE") || log.status.includes("FAILED")) statusClass = "text-red-800 bg-red-100 border-red-300 font-bold";
+                else if (log.status.includes("STANDBY") || log.status.includes("DISPATCHING") || log.status.includes("ACKNOWLEDGED")) statusClass = "text-blue-700 bg-blue-50 border-blue-200";
 
                 return `
                     <tr class="hover:bg-slate-50 transition border-b border-slate-100">

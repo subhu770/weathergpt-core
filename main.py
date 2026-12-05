@@ -397,23 +397,21 @@ async def ivr_welcome_endpoint(
     district: Optional[str] = Query(None),
     lat: Optional[float] = Query(None),
     lon: Optional[float] = Query(None),
-    lang: Optional[str] = Query(None)
+    lang: Optional[str] = Query(None),
+    phone: Optional[str] = Query(None)
 ):
     """
     2. POST & GET /api/ivr/welcome:
        - Responds with TwiML (VoiceResponse).
-       - Speaks/plays an immediate dynamic emergency greeting for the detected district
-         (supports Odia neural TTS via <Play> or English/Hindi <Say>).
-       - Prompts for language selection via DTMF Gather (num_digits=1, timeout=5):
-         * Press 1 for English
-         * Press 2 for Hindi (hi-IN)
-       - Action URL: /api/ivr/menu
+       - Plays localized weather bulletin (<Play>) and wraps interactive <Gather numDigits="1" timeout="8">
+         pointing to /api/ivr/gather (Press 1 = Safe, Press 2 = Immediate Rescue).
     """
     try:
         dist_name = district or await get_ivr_param(request, "district", "Khordha")
         raw_lat = lat or await get_ivr_param(request, "lat", None)
         raw_lon = lon or await get_ivr_param(request, "lon", None)
         lang_param = lang or await get_ivr_param(request, "lang", "en")
+        phone_param = phone or await get_ivr_param(request, "To", settings.twilio_target_phone)
 
         parsed_lat = float(raw_lat) if raw_lat is not None else None
         parsed_lon = float(raw_lon) if raw_lon is not None else None
@@ -424,7 +422,8 @@ async def ivr_welcome_endpoint(
             lat=parsed_lat,
             lon=parsed_lon,
             base_url=base_url,
-            language=lang_param
+            language=lang_param,
+            phone=phone_param
         )
         return Response(
             content=twiml_xml,
@@ -569,6 +568,168 @@ async def ivr_action_endpoint(
             media_type="application/xml",
             headers={"Content-Type": "application/xml; charset=utf-8"}
         )
+
+
+@app.api_route("/api/ivr/gather", methods=["POST", "GET"])
+async def ivr_gather_endpoint(
+    request: Request,
+    district: Optional[str] = Query(None),
+    phone: Optional[str] = Query(None),
+    lang: Optional[str] = Query(None)
+):
+    """
+    Twilio Two-Way DTMF <Gather> Webhook Handler:
+    - Reads Digits, From/To from Twilio form-encoded payload along with district & lang query params.
+    - Digits == '1': Logs CITIZEN_SAFE (SAFE / NORMAL), confirms safe status, hangs up.
+    - Digits == '2': Logs SOS_RESCUE_REQUESTED (SOS RESCUE REQUESTED / CRITICAL) with GPS coords,
+                     confirms OSDMA rescue teams alerted, hangs up.
+    """
+    try:
+        digits = await get_ivr_param(request, "Digits", "")
+        dist_name = district or await get_ivr_param(request, "district", "Khordha")
+        target_lang = lang or await get_ivr_param(request, "lang", "english")
+        from_num = await get_ivr_param(request, "From", "")
+        to_num = await get_ivr_param(request, "To", "")
+        caller_phone = phone or to_num or from_num or settings.twilio_target_phone
+        call_sid = await get_ivr_param(request, "CallSid", "")
+        base_url = resolve_request_base_url(request)
+
+        twiml_xml = await ivr_service.generate_gather_twiml(
+            digits=digits,
+            district=dist_name,
+            phone=caller_phone,
+            language=target_lang,
+            call_sid=call_sid,
+            base_url=base_url
+        )
+        return Response(
+            content=twiml_xml,
+            media_type="application/xml",
+            headers={"Content-Type": "application/xml; charset=utf-8"}
+        )
+    except Exception as exc:
+        logger.error(f"Error in /api/ivr/gather: {exc}", exc_info=True)
+        fallback_vr = VoiceResponse()
+        fallback_vr.say("Your response has been recorded. Stay safe. Goodbye.", voice="Polly.Aditi", language="en-IN")
+        fallback_vr.hangup()
+        return Response(
+            content=str(fallback_vr),
+            media_type="application/xml",
+            headers={"Content-Type": "application/xml; charset=utf-8"}
+        )
+
+
+class SimulateSOSPayload(BaseModel):
+    """Schema for simulating citizen DTMF keypad response during live demos."""
+    district: str = Field(default="Khordha", description="Target Indian district")
+    digit: str = Field(default="2", description="'1' for Citizen Safe, '2' for SOS Rescue Requested")
+    phone: Optional[str] = Field(default=None, description="Optional citizen phone number")
+    language: Optional[str] = Field(default="odia", description="Language context")
+
+
+class AcknowledgeSOSPayload(BaseModel):
+    """Schema for acknowledging an active SOS Rescue alert."""
+    event_id: Optional[str] = Field(default=None, description="Optional event ID; acknowledges all active if omitted")
+
+
+@app.post("/api/ivr/simulate-sos")
+async def simulate_sos_endpoint(payload: SimulateSOSPayload):
+    """
+    Demo endpoint allowing judges to test the live Two-Way DTMF SOS dashboard alert
+    without placing a physical PSTN phone call.
+    """
+    digit_val = str(payload.digit).strip()
+    if digit_val not in ("1", "2"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="digit must be '1' (Safe) or '2' (SOS Rescue)")
+
+    dist_name, resolved_lat, resolved_lon = await ivr_service.resolve_district_coords(payload.district)
+    caller = ivr_service.normalize_phone_number(payload.phone or settings.twilio_target_phone)
+    event = ivr_service.log_citizen_dtmf_event(
+        digit=digit_val,
+        district=dist_name,
+        phone=caller,
+        lat=resolved_lat,
+        lon=resolved_lon,
+        call_sid="DEMO-SIMULATION",
+        language=payload.language or "odia"
+    )
+    return {
+        "status": "success",
+        "message": f"Simulated DTMF '{digit_val}' ({event['status']}) for {dist_name}",
+        "event": event
+    }
+
+
+@app.get("/api/alerts/logs")
+async def get_alert_logs_endpoint(limit: int = Query(50, ge=1, le=100)):
+    """
+    Live Alert Dispatch & Two-Way Citizen SOS Feed polled by the dashboard every 5 seconds.
+    """
+    events = ivr_service.get_sos_events(limit=limit)
+    active_sos_list = [
+        ev for ev in events
+        if ev.get("status") == "SOS RESCUE REQUESTED" and not ev.get("acknowledged", False)
+    ]
+    return {
+        "status": "success",
+        "count": len(events),
+        "active_sos_count": len(active_sos_list),
+        "active_sos": active_sos_list[0] if active_sos_list else None,
+        "logs": events
+    }
+
+
+@app.post("/api/alerts/acknowledge")
+async def acknowledge_sos_endpoint(payload: Optional[AcknowledgeSOSPayload] = None):
+    """Mark active SOS Rescue alerts as acknowledged/dispatched from the dashboard."""
+    event_id = payload.event_id if payload else None
+    updated = ivr_service.acknowledge_sos_events(event_id=event_id)
+    return {
+        "status": "success",
+        "acknowledged_count": updated
+    }
+
+
+@app.get("/api/tts/phrase")
+async def stream_tts_phrase(
+    prompt: str = Query(..., description="Phrase key: gather_sos, confirm_safe, confirm_sos"),
+    lang: str = Query("odia", description="Language: odia, hindi, english"),
+    district: str = Query("Khordha", description="District name")
+):
+    """Stream synthesized MP3 audio for interactive IVR <Gather> prompts and confirmations."""
+    norm = tts_service.normalize_lang(lang)
+    from app.services.synthesizer import _to_odia_place
+    dist_or = _to_odia_place(district)
+
+    phrases = {
+        "gather_sos": {
+            "or": "ଯଦି ଆପଣ ସୁରକ୍ଷିତ ଅଛନ୍ତି ତେବେ 1 ଦବାନ୍ତୁ, ଯଦି ତୁରନ୍ତ ଉଦ୍ଧାର କିମ୍ବା ସହାୟତା ଆବଶ୍ୟକ ତେବେ 2 ଦବାନ୍ତୁ ।",
+            "hi": "यदि आप सुरक्षित हैं तो 1 दबाएं, यदि तत्काल बचाव की आवश्यकता है तो 2 दबाएं।",
+            "en": "Press 1 if you are safe, or press 2 if you need immediate rescue.",
+        },
+        "confirm_safe": {
+            "or": f"ଧନ୍ୟବାଦ । {dist_or} ଜିଲ୍ଲାରେ ଆପଣଙ୍କ ସୁରକ୍ଷିତ ସ୍ଥିତି ପଞ୍ଜୀକୃତ ହୋଇଛି । ସତର୍କ ରୁହନ୍ତୁ ।",
+            "hi": f"धन्यवाद। {district} जिले में आपकी सुरक्षित स्थिति दर्ज कर ली गई है। सतर्क और सुरक्षित रहें।",
+            "en": f"Thank you. Your safe status in {district} has been recorded. Stay alert and safe. Goodbye.",
+        },
+        "confirm_sos": {
+            "or": f"ଜରୁରୀକାଳୀନ ସହାୟତା ଅନୁରୋଧ ଗ୍ରହଣ କରାଯାଇଛି । {dist_or} ଜିଲ୍ଲାରେ ଆପଣଙ୍କ ଅବସ୍ଥାନ ସହିତ ଓଡ଼ିଶା ରାଜ୍ୟ ବିପର୍ଯ୍ୟୟ ପରିଚାଳନା କର୍ତ୍ତୃପକ୍ଷ ଓ ଉଦ୍ଧାରକାରୀ ଦଳକୁ ତୁରନ୍ତ ସତର୍କ କରାଯାଇଛି । ସୁରକ୍ଷିତ ସ୍ଥାନରେ ରୁହନ୍ତୁ ।",
+            "hi": f"आपातकालीन सहायता अनुरोध प्राप्त हुआ है। {district} जिले में आपके स्थान के साथ ओडिशा राज्य आपदा प्रबंधन प्राधिकरण और बचाव दल को सतर्क कर दिया गया है। सुरक्षित स्थान पर रहें।",
+            "en": f"Emergency SOS rescue request received. Odisha State Disaster Management Authority rescue teams have been alerted with your location in {district}. Please remain in a safe shelter. Help is on the way.",
+        },
+    }
+
+    if prompt not in phrases:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid prompt key")
+
+    text = phrases[prompt][norm]
+    audio_bytes = await tts_service.synthesize_to_bytes(
+        text=text,
+        district=f"phrase_{prompt}_{district}",
+        lang=lang,
+        alert_level=prompt
+    )
+    return Response(content=audio_bytes, media_type="audio/mpeg")
 
 
 @app.get("/api/ivr/sos-events")

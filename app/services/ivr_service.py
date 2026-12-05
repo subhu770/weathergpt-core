@@ -138,6 +138,8 @@ class TwilioIVRService:
         query_params = {}
         if district:
             query_params["district"] = dist
+        if to_phone:
+            query_params["phone"] = to_phone
         if lat is not None:
             query_params["lat"] = f"{lat:.4f}"
         if lon is not None:
@@ -291,181 +293,80 @@ class TwilioIVRService:
         lat: Optional[float] = None,
         lon: Optional[float] = None,
         base_url: str = "",
-        language: str = "en"
+        language: str = "en",
+        phone: Optional[str] = None
     ) -> str:
         """
         Generate TwiML for POST /api/ivr/welcome:
-        - Ingests live weather metrics for the active district with safe hardcoded fallbacks.
-        - If Odia ('or'/'odia') is active, plays the cached neural Odia TTS MP3 via <Play>,
-          falling back cleanly to <Say language="hi-IN"> only if audio generation fails.
-        - Otherwise speaks Initial Welcome Prompt in English and prompts DTMF Gather (1=EN, 2=HI).
-        - Blanket try-except to guarantee zero Vercel 500 runtime crashes.
+        - Plays the localized weather bulletin (<Play> via /api/tts/bulletin).
+        - Wraps an interactive <Gather numDigits="1" timeout="8"> pointing to /api/ivr/gather
+          asking the citizen to press 1 (Safe) or 2 (Immediate SOS Rescue).
+        - If no digit is pressed within 8 seconds, gracefully thanks the caller and hangs up.
         """
         try:
             dist_name, resolved_lat, resolved_lon = await self.resolve_district_coords(district, lat, lon)
             lang_norm = (language or "en").strip().lower()
-            is_odia = lang_norm in ("or", "or-in", "odia", "oriya")
-
-            # Ingest live telemetry with safe fallback and strict 2.0s timeout
-            weather_data = None
-            hazard_data = None
-            try:
-                weather_data = await asyncio.wait_for(
-                    weather_service.get_live_metrics(resolved_lat, resolved_lon),
-                    timeout=2.0
-                )
-                if weather_data:
-                    hazard_data = evaluate_hazard_matrix(
-                        wind_speed=weather_data.get("wind_speed_kmh", 18.0),
-                        wind_gusts=weather_data.get("wind_gusts_kmh", 22.0),
-                        precipitation=weather_data.get("precipitation_mm", 12.0),
-                        daily_rain=weather_data.get("daily_rain_total_mm", 12.0),
-                        weather_code=weather_data.get("weather_code", 0),
-                        temp=weather_data.get("temperature_c", 28.5)
-                    )
-            except Exception as e:
-                logger.warning(f"Telemetry fetch error for welcome TwiML: {e}")
-                weather_data = None
-                hazard_data = None
-
-            # Safe hardcoded fallbacks for all weather variables
-            temp = weather_data.get("temp", weather_data.get("temperature_c", 28.5)) if weather_data else 28.5
-            wind_speed = weather_data.get("wind_speed", weather_data.get("wind_speed_kmh", 18.0)) if weather_data else 18.0
-            hazard_level = (hazard_data.get("level") if hazard_data else None) or (weather_data.get("hazard_level") if weather_data else "Yellow Alert") or "Yellow Alert"
-            rain = weather_data.get("rain", weather_data.get("precipitation_mm", 12.0)) if weather_data else 12.0
-
-            wind_spd_val = int(round(float(wind_speed)))
-            precip_val = round(float(rain), 1)
-            temp_val = int(round(float(temp)))
+            if lang_norm in ("or", "or-in", "odia", "oriya"):
+                tts_lang = "odia"
+            elif lang_norm in ("hi", "hi-in", "hindi"):
+                tts_lang = "hindi"
+            else:
+                tts_lang = "english"
 
             clean_base_url = (settings.twilio_webhook_base_url or base_url or "https://weathergpt-core.vercel.app").rstrip("/")
             if "localhost" in clean_base_url or "127.0.0.1" in clean_base_url or not clean_base_url.startswith("http"):
                 clean_base_url = "https://weathergpt-core.vercel.app"
 
-            # Build standard TwiML VoiceResponse
             vr = VoiceResponse()
 
-            if is_odia:
-                odia_audio_ready = False
-                try:
-                    # Pre-synthesize and cache the Odia MP3 so Twilio <Play> streams instantaneously
-                    metrics_for_tts = weather_data or {
-                        "temperature_c": float(temp),
-                        "apparent_temperature_c": float(temp),
-                        "humidity_percent": 65,
-                        "wind_speed_kmh": float(wind_speed),
-                        "wind_gusts_kmh": float(wind_speed) + 5.0,
-                        "wind_direction_deg": 0,
-                        "precipitation_mm": float(rain),
-                        "daily_rain_total_mm": float(rain),
-                        "weather_code": 0,
-                    }
-                    hazard_for_tts = hazard_data or {"level": str(hazard_level).split()[0].upper()}
-                    agro_for_tts = compute_agro_advisory(
-                        wind_speed=metrics_for_tts["wind_speed_kmh"],
-                        precipitation=metrics_for_tts["precipitation_mm"],
-                        humidity=metrics_for_tts.get("humidity_percent", 65),
-                        temp=metrics_for_tts["temperature_c"],
-                        weather_code=metrics_for_tts.get("weather_code", 0),
-                        alert_level=hazard_for_tts["level"],
-                        daily_rain=metrics_for_tts["daily_rain_total_mm"],
-                    )
-                    marine_for_tts = compute_marine_advisory(
-                        wind_speed=metrics_for_tts["wind_speed_kmh"],
-                        wind_gusts=metrics_for_tts.get("wind_gusts_kmh", metrics_for_tts["wind_speed_kmh"]),
-                        precipitation=metrics_for_tts["precipitation_mm"],
-                        is_coastal=True,
-                        alert_level=hazard_for_tts["level"],
-                        daily_rain=metrics_for_tts["daily_rain_total_mm"],
-                    )
-                    odia_bulletin = synthesize_bulletin(
-                        location_data={"name": dist_name, "state": "Odisha", "is_coastal": True},
-                        metrics=metrics_for_tts,
-                        hazard=hazard_for_tts,
-                        agro=agro_for_tts,
-                        marine=marine_for_tts,
-                        language="odia",
-                    )
-                    await asyncio.wait_for(
-                        tts_service.synthesize_to_mp3(
-                            text=odia_bulletin["tts_script"],
-                            district=dist_name,
-                            lang="odia",
-                            alert_level=hazard_for_tts["level"],
-                        ),
-                        timeout=4.0,
-                    )
-                    odia_audio_ready = True
-                except Exception as tts_err:
-                    logger.warning(f"Odia TTS generation failed in IVR welcome, falling back to hi-IN <Say>: {tts_err}")
+            # 1. Play localized weather bulletin via /api/tts/bulletin
+            bulletin_play_url = f"{clean_base_url}/api/tts/bulletin?{urlencode({'district': dist_name, 'lang': tts_lang})}"
+            vr.play(bulletin_play_url)
 
-                if odia_audio_ready:
-                    play_url = f"{clean_base_url}/api/tts/bulletin?{urlencode({'district': dist_name, 'lang': 'odia'})}"
-                    vr.play(play_url)
-                else:
-                    fallback_hi_prompt = (
-                        f"{dist_name} जिले के लिए WeatherGPT आपातकालीन मौसम चेतावनी। "
-                        f"वर्तमान चेतावनी स्तर {hazard_level} है। "
-                        f"तापमान {temp_val} डिग्री सेल्सियस, पवन गति {wind_spd_val} किलोमीटर प्रति घंटा, "
-                        f"और वर्षा {precip_val} मिलीमीटर दर्ज की गई है।"
-                    )
-                    vr.say(fallback_hi_prompt, voice="Polly.Aditi", language="hi-IN")
-            else:
-                # Initial Welcome Prompt (English)
-                welcome_prompt = (
-                    f"Emergency weather bulletin for {dist_name}. "
-                    f"Current hazard level is {hazard_level}. "
-                    f"Temperature is {temp_val} degree Celsius, "
-                    f"wind speed is {wind_spd_val} kilometers per hour, "
-                    f"with precipitation at {precip_val} millimeters."
-                )
-                vr.say(welcome_prompt, voice="Polly.Aditi", language="en-IN")
-
-            vr.pause(length=1)
-
-            # DTMF Gather for Language Selection (1=English, 2=Hindi)
-            action_params = {
+            # 2. Interactive Two-Way DTMF <Gather> for Safe (1) vs SOS Rescue (2)
+            gather_params = {
                 "district": dist_name,
-                "lat": f"{resolved_lat:.4f}",
-                "lon": f"{resolved_lon:.4f}"
+                "phone": phone or settings.twilio_target_phone,
+                "lang": tts_lang,
             }
-            action_url = f"{clean_base_url}/api/ivr/menu?{urlencode(action_params)}"
+            gather_action_url = f"{clean_base_url}/api/ivr/gather?{urlencode(gather_params)}"
+            gather_prompt_url = f"{clean_base_url}/api/tts/phrase?{urlencode({'prompt': 'gather_sos', 'lang': tts_lang, 'district': dist_name})}"
 
             gather = Gather(
                 num_digits=1,
-                timeout=5,
-                action=action_url,
+                timeout=8,
+                action=gather_action_url,
                 method="POST"
             )
-            gather.say("For English, press 1.", voice="Polly.Aditi", language="en-IN")
-            gather.say("हिन्दी के लिए 2 दबाएँ।", voice="Polly.Aditi", language="hi-IN")
+            gather.play(gather_prompt_url)
             vr.append(gather)
 
-            # Fallback if no digit pressed: redirect to English menu
-            vr.say("No input received. Continuing in English.", voice="Polly.Aditi", language="en-IN")
-            vr.redirect(f"{action_url}&Digits=1", method="POST")
-
+            # 3. Graceful timeout signoff & hangup if no digit is pressed within 8s
+            if tts_lang == "hindi":
+                vr.say("कोई इनपुट प्राप्त नहीं हुआ। सुरक्षित रहें, धन्यवाद।", voice="Polly.Aditi", language="hi-IN")
+            else:
+                vr.say("No input received. Thank you for your time. Stay safe. Goodbye.", voice="Polly.Aditi", language="en-IN")
+            vr.hangup()
             return str(vr)
 
         except Exception as exc:
             logger.error(f"Blanket exception catch in generate_welcome_twiml: {exc}", exc_info=True)
             fallback_vr = VoiceResponse()
             fallback_vr.say(
-                "IMD Emergency Alert. Khordha region. Current hazard level is Yellow Alert. Temperature 28 degrees Celsius, wind speed 18 kilometers per hour. Press 1 for English, 2 for Hindi.",
+                "WeatherGPT Emergency Weather Alert. Press 1 if you are safe, or press 2 if you need immediate rescue.",
                 voice="Polly.Aditi",
                 language="en-IN"
             )
             gather = Gather(
                 num_digits=1,
-                timeout=5,
-                action="https://weathergpt-core.vercel.app/api/ivr/menu?district=Khordha",
+                timeout=8,
+                action=f"https://weathergpt-core.vercel.app/api/ivr/gather?district={district or 'Khordha'}&lang=english",
                 method="POST"
             )
-            gather.say("For English, press 1.", voice="Polly.Aditi", language="en-IN")
-            gather.say("हिन्दी के लिए 2 दबाएँ।", voice="Polly.Aditi", language="hi-IN")
+            gather.say("Press 1 if you are safe, or press 2 if you need immediate rescue.", voice="Polly.Aditi", language="en-IN")
             fallback_vr.append(gather)
-            fallback_vr.say("No input received. Continuing in English.", voice="Polly.Aditi", language="en-IN")
-            fallback_vr.redirect("https://weathergpt-core.vercel.app/api/ivr/menu?district=Khordha&Digits=1", method="POST")
+            fallback_vr.say("Thank you. Stay safe. Goodbye.", voice="Polly.Aditi", language="en-IN")
+            fallback_vr.hangup()
             return str(fallback_vr)
 
     async def generate_menu_twiml(
@@ -878,6 +779,138 @@ class TwilioIVRService:
     def get_sos_events(self, limit: int = 20) -> List[Dict[str, Any]]:
         """Retrieve recent SOS emergency events."""
         return self._sos_events[:limit]
+
+    def log_citizen_dtmf_event(
+        self,
+        digit: str,
+        district: str,
+        phone: str,
+        lat: float,
+        lon: float,
+        call_sid: str = "",
+        language: str = "english"
+    ) -> Dict[str, Any]:
+        """
+        Log a two-way DTMF citizen response ('1' = CITIZEN_SAFE, '2' = SOS_RESCUE_REQUESTED)
+        into the alert dispatch store.
+        """
+        now = datetime.datetime.now(datetime.timezone.utc)
+        is_sos = str(digit).strip() == "2"
+        event_type = "SOS_RESCUE_REQUESTED" if is_sos else "CITIZEN_SAFE"
+        status_label = "SOS RESCUE REQUESTED" if is_sos else "SAFE"
+        priority = "CRITICAL" if is_sos else "NORMAL"
+        prefix = "SOS-OSDMA" if is_sos else "SAFE-DTMF"
+        event_id = f"{prefix}-{now.strftime('%Y%m%d%H%M%S')}-{len(self._sos_events) + 1:03d}"
+
+        event = {
+            "event_id": event_id,
+            "event_type": event_type,
+            "digit": str(digit).strip(),
+            "timestamp": now.isoformat(),
+            "phone": phone or settings.twilio_target_phone,
+            "phone_number": phone or settings.twilio_target_phone,
+            "district": district,
+            "coordinates": {
+                "latitude": round(lat, 5),
+                "longitude": round(lon, 5),
+            },
+            "channel": "Twilio IVR DTMF",
+            "language": language,
+            "status": status_label,
+            "priority": priority,
+            "acknowledged": not is_sos,
+            "responding_agency": "Odisha State Disaster Management Authority (OSDMA)" if is_sos else "Citizen Self-Report",
+            "dispatch_priority": priority,
+        }
+
+        self._sos_events.insert(0, event)
+        if len(self._sos_events) > 100:
+            self._sos_events = self._sos_events[:100]
+        self._save_sos_events()
+        return event
+
+    def acknowledge_sos_events(self, event_id: Optional[str] = None) -> int:
+        """Mark one or all unresolved SOS_RESCUE_REQUESTED events as acknowledged/dispatched."""
+        updated = 0
+        for ev in self._sos_events:
+            if ev.get("status") == "SOS RESCUE REQUESTED" and not ev.get("acknowledged", False):
+                if event_id is None or ev.get("event_id") == event_id:
+                    ev["acknowledged"] = True
+                    ev["status"] = "RESCUE DISPATCHED (ACKNOWLEDGED)"
+                    ev["priority"] = "HIGH"
+                    updated += 1
+        if updated:
+            self._save_sos_events()
+        return updated
+
+    async def generate_gather_twiml(
+        self,
+        digits: Optional[str],
+        district: str = "Khordha",
+        phone: Optional[str] = None,
+        language: str = "english",
+        call_sid: str = "",
+        base_url: str = ""
+    ) -> str:
+        """
+        Generate TwiML response for POST /api/ivr/gather:
+        - Digits == '1': Log CITIZEN_SAFE (SAFE / NORMAL), confirm safe status, hang up.
+        - Digits == '2': Log SOS_RESCUE_REQUESTED (SOS RESCUE REQUESTED / CRITICAL) with GPS coords,
+                         confirm OSDMA rescue teams alerted, hang up.
+        """
+        dist_name, resolved_lat, resolved_lon = await self.resolve_district_coords(district)
+        caller = self.normalize_phone_number(phone or settings.twilio_target_phone)
+        lang_norm = (language or "english").strip().lower()
+        if lang_norm in ("or", "or-in", "odia", "oriya"):
+            tts_lang = "odia"
+        elif lang_norm in ("hi", "hi-in", "hindi"):
+            tts_lang = "hindi"
+        else:
+            tts_lang = "english"
+
+        clean_base_url = (settings.twilio_webhook_base_url or base_url or "https://weathergpt-core.vercel.app").rstrip("/")
+        if "localhost" in clean_base_url or "127.0.0.1" in clean_base_url or not clean_base_url.startswith("http"):
+            clean_base_url = "https://weathergpt-core.vercel.app"
+
+        vr = VoiceResponse()
+        digit_clean = str(digits or "").strip()
+
+        if digit_clean == "1":
+            self.log_citizen_dtmf_event(
+                digit="1",
+                district=dist_name,
+                phone=caller,
+                lat=resolved_lat,
+                lon=resolved_lon,
+                call_sid=call_sid,
+                language=tts_lang,
+            )
+            play_url = f"{clean_base_url}/api/tts/phrase?{urlencode({'prompt': 'confirm_safe', 'lang': tts_lang, 'district': dist_name})}"
+            vr.play(play_url)
+        elif digit_clean == "2":
+            ev = self.log_citizen_dtmf_event(
+                digit="2",
+                district=dist_name,
+                phone=caller,
+                lat=resolved_lat,
+                lon=resolved_lon,
+                call_sid=call_sid,
+                language=tts_lang,
+            )
+            logger.critical(
+                f"CITIZEN SOS RESCUE REQUESTED via DTMF '2': event={ev['event_id']} "
+                f"district={dist_name} ({resolved_lat:.4f}, {resolved_lon:.4f}) phone={caller}"
+            )
+            play_url = f"{clean_base_url}/api/tts/phrase?{urlencode({'prompt': 'confirm_sos', 'lang': tts_lang, 'district': dist_name})}"
+            vr.play(play_url)
+        else:
+            if tts_lang == "hindi":
+                vr.say("अमान्य विकल्प। धन्यवाद, सुरक्षित रहें।", voice="Polly.Aditi", language="hi-IN")
+            else:
+                vr.say("Invalid selection. Thank you for responding. Stay safe. Goodbye.", voice="Polly.Aditi", language="en-IN")
+
+        vr.hangup()
+        return str(vr)
 
 
 ivr_service = TwilioIVRService()
