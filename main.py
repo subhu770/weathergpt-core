@@ -670,7 +670,7 @@ async def stream_tts_bulletin(
 
     tts_text = multilingual.get("tts_script") or multilingual.get("narrative") or ""
     try:
-        mp3_path = await tts_service.synthesize_to_mp3(
+        audio_bytes = await tts_service.synthesize_to_bytes(
             text=tts_text,
             district=location_data["name"],
             lang=lang,
@@ -678,46 +678,46 @@ async def stream_tts_bulletin(
             force_refresh=bool(v or t)
         )
     except Exception as err:
-        logger.error(f"Neural TTS synthesis error for district='{district}', lang='{lang}': {err}", exc_info=True)
+        logger.error(f"TTS synthesis error for district='{district}', lang='{lang}': {err}", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Neural TTS synthesis failed ({tts_service.get_voice_for_language(lang)}): {str(err)}"
+            detail=f"TTS synthesis failed ({tts_service.get_voice_for_language(lang)}): {str(err)}"
         )
 
     norm_lang = tts_service.normalize_lang(lang)
     safe_name = "".join(c if c.isalnum() else "_" for c in location_data["name"].lower()).strip("_") or "bulletin"
-    return FileResponse(
-        path=mp3_path,
+    return Response(
+        content=audio_bytes,
         media_type="audio/mpeg",
-        filename=f"weathergpt_{safe_name}_{norm_lang}.mp3"
+        headers={"Content-Disposition": f'inline; filename="weathergpt_{safe_name}_{norm_lang}.mp3"'}
     )
 
 
 @app.get("/api/tts/test-odia")
 async def test_odia_neural_tts():
-    """Diagnostic endpoint to verify native Odia (or-IN-SubhasiniNeural) MP3 synthesis."""
+    """Diagnostic endpoint to verify Odia (or) gTTS MP3 synthesis."""
     sample_odia = (
         "ନମସ୍କାର, ଓଡ଼ିଶା ପାଣିପାଗ ବିଭାଗ ତରଫରୁ ସତର୍କ ସୂଚନା । "
         "ବର୍ତ୍ତମାନର ତାପମାତ୍ରା ୨୩.୬ ଡିଗ୍ରୀ ସେଲସିୟସ୍ ଏବଂ ପବନର ବେଗ ଘଣ୍ଟା ପ୍ରତି ୫.୭ କିଲୋମିଟର ରହିଛି ।"
     )
     try:
-        mp3_path = await tts_service.synthesize_to_mp3(
+        audio_bytes = await tts_service.synthesize_to_bytes(
             text=sample_odia,
             district="test_odia",
             lang="odia",
             alert_level="TEST",
             force_refresh=True
         )
-        return FileResponse(
-            path=mp3_path,
+        return Response(
+            content=audio_bytes,
             media_type="audio/mpeg",
-            filename="weathergpt_test_odia.mp3"
+            headers={"Content-Disposition": 'inline; filename="weathergpt_test_odia.mp3"'}
         )
     except Exception as err:
-        logger.error(f"Odia Neural TTS test failed: {err}", exc_info=True)
+        logger.error(f"Odia TTS test failed: {err}", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Odia Neural TTS (or-IN-SubhasiniNeural) failed: {str(err)}"
+            detail=f"Odia TTS (gTTS lang=or) failed: {str(err)}"
         )
 
 
