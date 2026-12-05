@@ -188,6 +188,7 @@ class TwilioIVRService:
         target_phone: Optional[str] = None,
         hazard_level: Optional[str] = None,
         message: Optional[str] = None,
+        language: Optional[str] = "english",
         **kwargs
     ) -> Dict[str, Any]:
         """

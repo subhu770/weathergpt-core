@@ -108,6 +108,8 @@ class SendSMSPayload(BaseModel):
     hazard_level: Optional[str] = Field(default=None, description="IMD Hazard level (RED, ORANGE, YELLOW, GREEN)")
     alert_level: Optional[str] = Field(default=None, description="Alternative key for hazard level")
     message: Optional[str] = Field(default=None, description="Custom emergency SMS body")
+    lang: Optional[str] = Field(default="english", description="Advisory language: 'english', 'hindi', 'odia'")
+    language: Optional[str] = Field(default=None, description="Alternative key for advisory language")
     weather_data: Optional[Dict[str, Any]] = Field(default=None, description="Dynamic live weather telemetry data (temp, wind_speed, hazard_level)")
 
 
@@ -357,7 +359,8 @@ async def send_emergency_sms_endpoint(payload: SendSMSPayload):
             weather_data=weather_payload,
             target_phone=phone_to_send,
             hazard_level=hazard_fallback,
-            message=payload.message
+            message=payload.message,
+            language=payload.lang or payload.language or "english"
         )
         is_success = sms_result.get("success", True)
         res_data = sms_result.get("data", {})

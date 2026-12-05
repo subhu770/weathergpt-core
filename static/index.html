@@ -254,9 +254,9 @@
                         Advisory Language
                     </label>
                     <select id="langSelect" onchange="onLanguageChange(this.value)" class="w-full bg-slate-50 border border-slate-300 text-slate-900 text-sm rounded px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-blue-800 focus:border-blue-800 transition font-medium">
-                        <option value="en" selected>English (Official Standard)</option>
-                        <option value="hi">हिन्दी (Hindi)</option>
-                        <option value="or">ଓଡ଼ିଆ (Odia)</option>
+                        <option value="english" selected>English (Official Standard)</option>
+                        <option value="hindi">हिन्दी (Hindi)</option>
+                        <option value="odia">ଓଡ଼ିଆ (Odia)</option>
                     </select>
                 </div>
 
@@ -977,9 +977,9 @@
                         Voice & SMS Language Preference
                     </label>
                     <select id="telecomLangSelect" class="w-full bg-slate-50 border border-slate-300 text-slate-900 text-xs rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-800 focus:border-blue-800 font-medium">
-                        <option value="en" selected>English (Official Standard)</option>
-                        <option value="hi">हिन्दी (Hindi)</option>
-                        <option value="or">ଓଡ଼ିଆ (Odia)</option>
+                        <option value="english" selected>English (Official Standard)</option>
+                        <option value="hindi">हिन्दी (Hindi)</option>
+                        <option value="odia">ଓଡ଼ିଆ (Odia)</option>
                     </select>
                 </div>
 
@@ -1060,7 +1060,7 @@
     <script>
         // State Management
         let currentLocation = "Bhubaneswar";
-        let currentLanguage = "en";
+        let currentLanguage = "english";
         let latestApiResponse = null;
         let isAutoLocating = false;
         let swRegistration = null;
@@ -1691,7 +1691,8 @@
             const recipientNumber = phoneToCall;
             const currentDistrict = currentLocation || "Khordha";
             const district = currentDistrict;
-            const lang = document.getElementById("telecomLangSelect")?.value || document.getElementById("langSelect")?.value || currentLanguage || "en";
+            const lang = document.getElementById("langSelect")?.value || currentLanguage || "english";
+            const isHi = (lang === "hi" || lang === "hindi");
             const condition = latestApiResponse?.telemetry?.condition || "Heavy Precipitation & Gusty Winds";
 
             const multiBtn = document.getElementById("multichannelAlertBtn");
@@ -1781,6 +1782,8 @@
                     body: JSON.stringify({
                         phone: recipientNumber,
                         district: currentDistrict || "Khordha",
+                        lang: lang,
+                        language: lang,
                         weather_data: {
                             temp: liveTemp,
                             wind_speed: liveWind,
@@ -1941,12 +1944,15 @@
             lucide.createIcons();
 
             try {
+                const smsLang = document.getElementById("telecomLangSelect")?.value || document.getElementById("langSelect")?.value || currentLanguage || "english";
                 const response = await fetch("/api/alerts/send-sms", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
                         phone: recipientNumber,
                         district: currentDistrict || "Khordha",
+                        lang: smsLang,
+                        language: smsLang,
                         weather_data: {
                             temp: liveTemp,
                             wind_speed: liveWind,
@@ -2038,7 +2044,8 @@
             }
             const phoneToCall = `+${digitsOnly}`;
             const district = currentLocation || "Khordha";
-            const lang = document.getElementById("telecomLangSelect")?.value || document.getElementById("langSelect")?.value || currentLanguage || "en";
+            const lang = document.getElementById("langSelect")?.value || currentLanguage || "english";
+            const isHi = (lang === "hi" || lang === "hindi");
 
             const modalBtn = document.getElementById("modalIvrCallBtn");
             const modalBtnText = document.getElementById("modalIvrBtnText");
@@ -2524,7 +2531,8 @@
             const coastal = data.coastal_advisory;
             const urban = data.urban_advisory || {};
             const multi = data.multilingual;
-            const lang = document.getElementById("telecomLangSelect")?.value || document.getElementById("langSelect")?.value || currentLanguage || "en";
+            const lang = document.getElementById("langSelect")?.value || currentLanguage || "english";
+            const isHi = (lang === "hi" || lang === "hindi");
 
             // 1. Update Key Meteorological Metric Grid
             document.getElementById("tempValue").textContent = telemetry.temperature_c.toFixed(1);
@@ -2652,9 +2660,9 @@
             }
 
             document.getElementById("agroSprayDesc").textContent = 
-                lang === 'hi' ? sprayDescHi : sprayDescEn;
+                isHi ? sprayDescHi : sprayDescEn;
             document.getElementById("agroIrrigationDesc").textContent = 
-                lang === 'hi' ? agro.irrigation_hi : agro.irrigation_en;
+                isHi ? agro.irrigation_hi : agro.irrigation_en;
 
             // Strict Harvesting Rule: NEVER show favorable when alert is YELLOW/ORANGE/RED, or rain > 0 mm, or humidity > 80%
             const isAdverseAgro = (
@@ -2676,7 +2684,7 @@
             }
 
             document.getElementById("agroHarvestDesc").textContent = 
-                lang === 'hi' ? harvestTextHi : harvestTextEn;
+                isHi ? harvestTextHi : harvestTextEn;
 
             // 4. Conditional Geographic Card (Coastal vs. Inland Districts)
             const isCoastal = Boolean(data.is_coastal);
@@ -2716,9 +2724,9 @@
                 }
 
                 document.getElementById("coastalSeaState").textContent = 
-                    lang === 'hi' ? coastal.sea_state_hi : coastal.sea_state_en;
+                    isHi ? coastal.sea_state_hi : coastal.sea_state_en;
                 document.getElementById("coastalDirective").textContent = 
-                    lang === 'hi' ? coastalDirectiveHi : coastalDirectiveEn;
+                    isHi ? coastalDirectiveHi : coastalDirectiveEn;
                 document.getElementById("coastalFlagText").textContent = `Coastal Marine Belt (${data.state})`;
             } else {
                 if (marineCard) marineCard.classList.add("hidden");
@@ -2739,16 +2747,16 @@
                 }
 
                 const uvDesc = document.getElementById("urbanVisibilityDesc");
-                if (uvDesc) uvDesc.textContent = lang === 'hi' ? (urban.visibility_hi || "सड़क दृश्यता सामान्य।") : (urban.visibility_en || "Optimal road visibility.");
+                if (uvDesc) uvDesc.textContent = isHi ? (urban.visibility_hi || "सड़क दृश्यता सामान्य।") : (urban.visibility_en || "Optimal road visibility.");
 
                 const uwDesc = document.getElementById("urbanWaterloggingDesc");
-                if (uwDesc) uwDesc.textContent = lang === 'hi' ? (urban.waterlogging_hi || "जलभराव का कोई ख़तरा नहीं।") : (urban.waterlogging_en || "Zero waterlogging hazard detected.");
+                if (uwDesc) uwDesc.textContent = isHi ? (urban.waterlogging_hi || "जलभराव का कोई ख़तरा नहीं।") : (urban.waterlogging_en || "Zero waterlogging hazard detected.");
 
                 const uwsDesc = document.getElementById("urbanWindSafetyDesc");
-                if (uwsDesc) uwsDesc.textContent = lang === 'hi' ? (urban.wind_safety_hi || "विद्युत अवसंरचना एवं तार सुरक्षित।") : (urban.wind_safety_en || "Stable wind profile.");
+                if (uwsDesc) uwsDesc.textContent = isHi ? (urban.wind_safety_hi || "विद्युत अवसंरचना एवं तार सुरक्षित।") : (urban.wind_safety_en || "Stable wind profile.");
 
                 const uhDesc = document.getElementById("urbanHeatStressDesc");
-                if (uhDesc) uhDesc.textContent = lang === 'hi' ? (urban.heat_stress_hi || "तापमान एवं मौसम अनुकूल।") : (urban.heat_stress_en || "Thermal conditions within comfortable thresholds.");
+                if (uhDesc) uhDesc.textContent = isHi ? (urban.heat_stress_hi || "तापमान एवं मौसम अनुकूल।") : (urban.heat_stress_en || "Thermal conditions within comfortable thresholds.");
 
                 const uzText = document.getElementById("urbanZoneText");
                 if (uzText) uzText.textContent = `Landlocked / Inland District (${data.state})`;
@@ -2792,7 +2800,7 @@
                 .replace(/\(([^)]+)\)/g, ", $1, ");        // Replace parentheses with natural pause commas
 
             // 2. Multilingual Unit & Abbreviation Expansion
-            if (lang === "hi") {
+            if (lang === "hi" || lang === "hindi") {
                 // Hindi phonetic replacements
                 text = text
                     .replace(/\bkm\/h\b|\bkmph\b/gi, " किलोमीटर प्रति घंटा ")
@@ -2890,9 +2898,11 @@
             let preferences = englishPreferences;
             let targetLocalePrefix = "en";
 
-            if (targetLang === "hi") {
+            if (targetLang === "hi" || targetLang === "hindi") {
                 preferences = hindiPreferences;
                 targetLocalePrefix = "hi";
+            } else if (targetLang === "or" || targetLang === "odia") {
+                targetLocalePrefix = "or";
             }
 
             // 1. Search by ranked specific natural voice names
@@ -3081,8 +3091,10 @@
             
             // Set locale
             const lang = currentLanguage;
-            if (lang === "hi") {
+            if (lang === "hi" || lang === "hindi") {
                 currentUtterance.lang = "hi-IN";
+            } else if (lang === "or" || lang === "odia") {
+                currentUtterance.lang = "or-IN";
             } else {
                 currentUtterance.lang = "en-IN";
             }
@@ -3202,7 +3214,7 @@
                     if (source === "neural_tts") {
                         const voiceTag = (langCode === "or" || langCode === "odia")
                             ? "or-IN-SubhasiniNeural (Odia)"
-                            : (langCode === "hi" ? "hi-IN-SwaraNeural (Hindi)" : "en-IN-NeerjaNeural (English)");
+                            : ((langCode === "hi" || langCode === "hindi") ? "hi-IN-SwaraNeural (Hindi)" : "en-IN-NeerjaNeural (English)");
                         attribution.textContent = `Audio Engine: Neural TTS (${voiceTag})`;
                     } else if (source === "bhashini") {
                         attribution.textContent = "Audio Engine: Bhashini Indic Speech Synthesis (National AI Portal)";
@@ -3388,7 +3400,7 @@
 
             try {
                 const lang = currentLanguage;
-                browserRecognition.lang = lang === "hi" ? "hi-IN" : "en-IN";
+                browserRecognition.lang = (lang === "hi" || lang === "hindi") ? "hi-IN" : ((lang === "or" || lang === "odia") ? "or-IN" : "en-IN");
                 startVoiceSearchUI();
                 browserRecognition.start();
             } catch (err) {
