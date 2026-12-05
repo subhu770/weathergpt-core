@@ -38,21 +38,43 @@ _TTS_STRIP_PATTERN = re.compile(
     flags=re.UNICODE,
 )
 
+# Ordered pre-transliteration Odia phonetic word & cluster overrides (longest phrases first)
+_ODIA_PHONETIC_WORD_OVERRIDES = [
+    ("ଶୁଖିଲା ପାଗ", "सुखिला पाग"),
+    ("ସତର୍କ ସୂଚନା", "सतर्क सूचना"),
+    ("ମତ୍ସ୍ୟଜୀବୀଙ୍କ", "मत्स्यजीबींक"),
+    ("କେନ୍ଦ୍ରାପଡ଼ା", "केन्द्रापड़ा"),
+    ("କରାଯାଇଛି", "कराजाइछि"),
+    ("ପାଣିପାଗ", "पाणिपाग"),
+    ("ଖୋର୍ଦ୍ଧା", "खोर्द्धा"),
+    ("ଓଡ଼ିଶା", "ओड़िशा"),
+    ("କୌଣସି", "कउणसि"),
+    ("କାର୍ଯ୍ୟ", "कार्ज्य"),
+    ("ରହିଛି", "रहिछि"),
+    ("ହୋଇଛି", "होइछि"),
+    ("ଗଞ୍ଜାମ", "गंजाम"),
+    ("ବର୍ଷା", "बर्षा"),
+    ("ପାଇଁ", "पाइँ"),
+    ("ପୁରୀ", "पुरी"),
+    ("କଟକ", "कटक"),
+]
+
 # Explicit overrides for Odia characters that do not map 1:1 via -0x0200 offset
 _ODIA_TO_DEVANAGARI_OVERRIDES: Dict[str, str] = {
+    "\u0B05": "\u0905",  # ଅ -> अ
     "\u0B0F": "\u090F",  # ଏ -> ए
     "\u0B10": "\u0910",  # ଐ -> ऐ
     "\u0B13": "\u0913",  # ଓ -> ओ
     "\u0B14": "\u0914",  # ଔ -> औ
-    "\u0B33": "\u0932",  # ଳ -> ल (clearer Hindi/Indian phonetic articulation)
+    "\u0B33": "\u0933",  # ଳ -> ळ
     "\u0B47": "\u0947",  # େ -> े
     "\u0B48": "\u0948",  # ୈ -> ै
     "\u0B4B": "\u094B",  # ୋ -> ो
     "\u0B4C": "\u094C",  # ୌ -> ौ
     "\u0B56": "",        # Odia AI length mark
     "\u0B57": "",        # Odia AU length mark
-    "\u0B5C": "\u095C",  # ଡ଼ -> ड़
-    "\u0B5D": "\u095D",  # ଢ଼ -> ढ़
+    "\u0B5C": "\u095C",  # ଡ଼ -> ड़
+    "\u0B5D": "\u095D",  # ଢ଼ -> ढ़
     "\u0B5F": "\u092F",  # ୟ -> य
     "\u0B71": "\u0935",  # ୱ -> व
     "\u0B70": "",        # Odia Isshar
@@ -62,10 +84,18 @@ _ODIA_TO_DEVANAGARI_OVERRIDES: Dict[str, str] = {
 def odia_to_devanagari(text: str) -> str:
     """
     Transliterate Odia Unicode (\u0B00-\u0B7F) into Devanagari (\u0900-\u097F)
-    using character-level Unicode offset mapping and Odia-specific vowel/consonant rules.
+    using pre-transliteration phonetic word overrides followed by character-level
+    Unicode offset mapping and clean sentence punctuation for gTTS.
     """
+    working = text or ""
+    for odia_word, dev_word in _ODIA_PHONETIC_WORD_OVERRIDES:
+        working = working.replace(odia_word, dev_word)
+
+    # Collapse decomposed Odia RRA (ଡ଼) and RHA (ଢ଼) into precomposed codepoints before char mapping
+    working = working.replace("\u0B21\u0B3C", "\u0B5C").replace("\u0B22\u0B3C", "\u0B5D")
+
     out = []
-    for ch in text:
+    for ch in working:
         if ch in _ODIA_TO_DEVANAGARI_OVERRIDES:
             out.append(_ODIA_TO_DEVANAGARI_OVERRIDES[ch])
         elif "\u0B00" <= ch <= "\u0B7F":
@@ -76,7 +106,12 @@ def odia_to_devanagari(text: str) -> str:
                 out.append(ch)
         else:
             out.append(ch)
-    return "".join(out)
+
+    result = "".join(out)
+    # Replace Devanagari/Odia danda with clean period + space for natural gTTS pauses
+    result = result.replace("।", ". ")
+    result = re.sub(r"\s+", " ", result).strip()
+    return result
 
 
 class NeuralTTSService:
