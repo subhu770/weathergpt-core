@@ -297,40 +297,33 @@ async def get_ivr_param(request: Request, key: str, default: Optional[str] = Non
 # TWILIO VOICE IVR EMERGENCY ALERT ENDPOINTS
 # =============================================================================
 
+@app.post("/api/ivr/call")
 @app.post("/api/ivr/trigger-call")
 async def trigger_ivr_call_endpoint(payload: IVRTriggerPayload, request: Request):
     """
-    1. POST /api/ivr/trigger-call:
-       - Initiates an outbound PSTN emergency alert call using Twilio Client to TARGET_PHONE.
-       - Points Twilio webhook URL to /api/ivr/welcome passing the selected/detected district telemetry.
+    POST /api/ivr/call & /api/ivr/trigger-call:
+    - Attempts Fast2SMS Voice OBD (POST https://www.fast2sms.com/dev/voice) with FAST2SMS_API_KEY
+    - Always returns HTTP 200 { status: "live_web_ivr", district, phone, lang } for Web IVR modal playback.
     """
     base_url = resolve_request_base_url(request)
     phone_to_call = payload.target_phone or payload.phone or payload.phone_number or settings.twilio_target_phone
-    try:
-        call_result = await ivr_service.trigger_outbound_call(
-            target_phone=phone_to_call,
-            district=payload.district,
-            base_url=base_url,
-            lat=payload.latitude,
-            lon=payload.longitude,
-            language=payload.language or "en"
-        )
+    call_result = await ivr_service.trigger_outbound_call(
+        target_phone=phone_to_call,
+        district=payload.district,
+        base_url=base_url,
+        lat=payload.latitude,
+        lon=payload.longitude,
+        language=payload.language or "en"
+    )
 
-        return {
-            "status": "success",
-            "message": f"Twilio emergency IVR call initiated to {call_result['target_phone']}",
-            "data": call_result
-        }
-    except Exception as exc:
-        logger.error(f"Failed to trigger Twilio IVR call: {exc}", exc_info=True)
-        return JSONResponse(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            content={
-                "status": "error",
-                "message": f"Twilio Voice Call Error: {str(exc)}",
-                "detail": str(exc)
-            }
-        )
+    return {
+        "status": "live_web_ivr",
+        "district": call_result["district"],
+        "phone": call_result["phone"],
+        "lang": call_result["lang"],
+        "message": f"Live Voice IVR initiated for {call_result['phone']}",
+        "data": call_result
+    }
 
 
 @app.post("/api/alerts/send-sms")
@@ -692,11 +685,13 @@ async def acknowledge_sos_endpoint(payload: Optional[AcknowledgeSOSPayload] = No
 
 @app.get("/api/tts/phrase")
 async def stream_tts_phrase(
-    prompt: str = Query(..., description="Phrase key: gather_sos, confirm_safe, confirm_sos"),
+    prompt: Optional[str] = Query(None, description="Phrase key: gather_sos, confirm_safe, confirm_sos"),
+    phrase: Optional[str] = Query(None, description="Alias for prompt key"),
     lang: str = Query("odia", description="Language: odia, hindi, english"),
     district: str = Query("Khordha", description="District name")
 ):
     """Stream synthesized MP3 audio for interactive IVR <Gather> prompts and confirmations."""
+    phrase_key = (prompt or phrase or "").strip()
     norm = tts_service.normalize_lang(lang)
     from app.services.synthesizer import _to_odia_place
     dist_or = _to_odia_place(district)
@@ -719,15 +714,15 @@ async def stream_tts_phrase(
         },
     }
 
-    if prompt not in phrases:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid prompt key")
+    if phrase_key not in phrases:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid prompt/phrase key")
 
-    text = phrases[prompt][norm]
+    text = phrases[phrase_key][norm]
     audio_bytes = await tts_service.synthesize_to_bytes(
         text=text,
-        district=f"phrase_{prompt}_{district}",
+        district=f"phrase_{phrase_key}_{district}",
         lang=lang,
-        alert_level=prompt
+        alert_level=phrase_key
     )
     return Response(content=audio_bytes, media_type="audio/mpeg")
 

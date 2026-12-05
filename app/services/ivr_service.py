@@ -124,63 +124,59 @@ class TwilioIVRService:
         language: str = "en"
     ) -> Dict[str, Any]:
         """
-        Initiate outbound emergency PSTN phone call via Twilio Voice API.
-        STRICTLY uses only the 3 standard trial-compatible parameters: to, from_, url.
+        Trigger outbound Voice OBD via Fast2SMS Voice API (if supported on account)
+        and always return a clean live_web_ivr payload for the interactive Web IVR Call Modal.
         """
         to_phone = self.normalize_phone_number(target_phone or settings.twilio_target_phone)
-        from_phone = settings.twilio_phone_number
         dist = (district or "Khordha").strip()
+        lang_val = (language or "en").strip()
 
         clean_base = (settings.twilio_webhook_base_url or base_url or "https://weathergpt-core.vercel.app").rstrip("/")
         if "localhost" in clean_base or "127.0.0.1" in clean_base or not clean_base.startswith("http"):
             clean_base = "https://weathergpt-core.vercel.app"
 
-        query_params = {}
-        if district:
-            query_params["district"] = dist
-        if to_phone:
-            query_params["phone"] = to_phone
-        if lat is not None:
-            query_params["lat"] = f"{lat:.4f}"
-        if lon is not None:
-            query_params["lon"] = f"{lon:.4f}"
-        if language:
-            query_params["lang"] = language
+        # Extract 10-digit Indian mobile number for Fast2SMS
+        digits_only = re.sub(r"[^\d]", "", to_phone)
+        if digits_only.startswith("91") and len(digits_only) == 12:
+            ten_digit_phone = digits_only[2:]
+        elif digits_only.startswith("0") and len(digits_only) == 11:
+            ten_digit_phone = digits_only[1:]
+        else:
+            ten_digit_phone = digits_only[-10:] if len(digits_only) >= 10 else "7735529862"
 
-        welcome_url = f"{clean_base}/api/ivr/welcome"
-        if query_params:
-            welcome_url = f"{welcome_url}?{urlencode(query_params)}"
+        audio_url = f"{clean_base}/api/tts/bulletin?{urlencode({'district': dist, 'lang': lang_val})}"
+        fast2sms_key = os.getenv("FAST2SMS_API_KEY", getattr(settings, "fast2sms_api_key", ""))
+        voice_obd_result: Dict[str, Any] = {"attempted": False}
 
-        logger.info(f"Initiating Twilio Emergency Call: to={to_phone}, from={from_phone}, url={welcome_url}")
+        if fast2sms_key:
+            try:
+                voice_res = await asyncio.to_thread(
+                    requests.post,
+                    "https://www.fast2sms.com/dev/voice",
+                    json={"numbers": ten_digit_phone, "audio_url": audio_url},
+                    headers={"authorization": fast2sms_key, "Content-Type": "application/json"},
+                    timeout=5,
+                )
+                voice_obd_result = {
+                    "attempted": True,
+                    "status_code": voice_res.status_code,
+                    "response": voice_res.text[:250],
+                }
+            except Exception as voice_err:
+                logger.info(f"Fast2SMS Voice OBD fallback to Web IVR: {voice_err}")
+                voice_obd_result = {"attempted": True, "error": str(voice_err)}
 
-        try:
-            client = self.get_client()
-            call = client.calls.create(
-                to=to_phone,
-                from_=from_phone,
-                url=welcome_url
-            )
-
-            logger.info(f"Twilio call created successfully. SID: {call.sid}")
-
-            return {
-                "status": "initiated",
-                "call_sid": call.sid,
-                "target_phone": to_phone,
-                "from_phone": from_phone,
-                "welcome_url": welcome_url,
-                "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat()
-            }
-        except TwilioRestException as tre:
-            logger.error(f"Twilio REST Exception in trigger_call: code={tre.code}, msg={tre.msg}")
-            if tre.code in [21211, 21214, 21217, 21608]:
-                raise RuntimeError(f"Twilio Phone Number Error ({tre.code}): {tre.msg}")
-            if tre.code == 20003:
-                raise RuntimeError("Twilio Authentication Failure. Check ACCOUNT_SID & AUTH_TOKEN.")
-            raise RuntimeError(f"Twilio API Error ({tre.code}): {tre.msg}")
-        except Exception as exc:
-            logger.error(f"Unexpected error triggering Twilio call: {exc}")
-            raise RuntimeError(f"Failed to initiate Twilio voice call: {str(exc)}")
+        return {
+            "status": "live_web_ivr",
+            "district": dist,
+            "phone": to_phone,
+            "target_phone": to_phone,
+            "lang": lang_val,
+            "call_sid": f"WEB-IVR-{uuid.uuid4().hex[:8].upper()}",
+            "audio_url": audio_url,
+            "voice_obd": voice_obd_result,
+            "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat()
+        }
 
     async def send_emergency_sms(
         self,

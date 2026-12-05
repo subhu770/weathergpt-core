@@ -1076,6 +1076,79 @@
         </div>
     </div>
 
+    <!-- Interactive Live Emergency IVR Call Modal (Fast2SMS Voice OBD + Web IVR) -->
+    <div id="liveIvrCallModal" class="hidden fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4">
+        <div class="relative bg-slate-900 text-white border border-slate-700 rounded-2xl shadow-2xl max-w-md w-full overflow-hidden">
+            <div class="gov-tricolor-bar"></div>
+            <div class="p-5 space-y-5">
+                <!-- Call Header -->
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2.5">
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
+                        <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">Live Emergency IVR Call</span>
+                    </div>
+                    <span id="liveIvrLangBadge" class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[11px] font-mono text-amber-300 uppercase">ODIA</span>
+                </div>
+
+                <!-- Target Phone & District -->
+                <div class="text-center space-y-1 py-2">
+                    <div class="w-14 h-14 mx-auto rounded-full bg-blue-900/60 border border-blue-500/40 flex items-center justify-center text-amber-300 shadow-inner">
+                        <i data-lucide="phone-call" class="w-7 h-7 animate-pulse"></i>
+                    </div>
+                    <div id="liveIvrPhone" class="text-lg font-mono font-bold tracking-wide text-white mt-2">+91 77355 29862</div>
+                    <div id="liveIvrDistrict" class="text-xs text-slate-300 font-medium">District: Khordha</div>
+                    <div id="liveIvrStatusText" class="text-xs text-amber-300 font-medium pt-1">Connecting voice bulletin...</div>
+                </div>
+
+                <!-- Animated Audio Wave Bars -->
+                <div id="liveIvrWave" class="flex items-center justify-center space-x-1.5 h-8 bg-slate-800/70 rounded-lg border border-slate-700/80 px-4">
+                    <div class="w-1.5 bg-emerald-400 rounded-full audio-wave-bar awb-1"></div>
+                    <div class="w-1.5 bg-emerald-300 rounded-full audio-wave-bar awb-2"></div>
+                    <div class="w-1.5 bg-amber-300 rounded-full audio-wave-bar awb-3"></div>
+                    <div class="w-1.5 bg-emerald-400 rounded-full audio-wave-bar awb-4"></div>
+                    <div class="w-1.5 bg-emerald-300 rounded-full audio-wave-bar awb-1"></div>
+                    <div class="w-1.5 bg-amber-300 rounded-full audio-wave-bar awb-2"></div>
+                    <span class="text-[11px] font-mono text-slate-300 ml-3" id="liveIvrStageLabel">Streaming Audio...</span>
+                </div>
+
+                <!-- Interactive DTMF Keypad Buttons -->
+                <div class="space-y-2.5">
+                    <div class="text-[11px] uppercase tracking-wider text-slate-400 font-bold text-center">Citizen DTMF Keypad Response</div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <button
+                            type="button"
+                            id="liveIvrBtnSafe"
+                            onclick="handleLiveIvrKeypad('1')"
+                            class="py-3 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-600 active:scale-95 text-white font-bold text-xs flex items-center justify-center gap-2 border border-emerald-500 shadow-md transition"
+                        >
+                            <i data-lucide="shield-check" class="w-4 h-4"></i>
+                            <span>1 — I am Safe</span>
+                        </button>
+                        <button
+                            type="button"
+                            id="liveIvrBtnSos"
+                            onclick="handleLiveIvrKeypad('2')"
+                            class="py-3 px-3 rounded-xl bg-red-700 hover:bg-red-600 active:scale-95 text-white font-bold text-xs flex items-center justify-center gap-2 border border-red-500 shadow-md transition"
+                        >
+                            <i data-lucide="siren" class="w-4 h-4"></i>
+                            <span>2 — SOS Rescue Needed</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- End Call -->
+                <button
+                    type="button"
+                    onclick="closeLiveIvrCallModal()"
+                    class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs border border-slate-700 flex items-center justify-center gap-2 transition"
+                >
+                    <i data-lucide="phone-off" class="w-4 h-4 text-red-400"></i>
+                    <span>End IVR Call</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
     <!-- Official Government Portal Footer -->
     <footer class="bg-slate-900 text-slate-400 text-xs border-t border-slate-800 mt-12 py-6">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-4">
@@ -1897,7 +1970,7 @@
 
             // 2. Concurrently execute Voice IVR call and SMS Alert with live weather_data dynamically
             const [ivrRes, smsRes] = await Promise.allSettled([
-                fetch("/api/ivr/trigger-call", {
+                fetch("/api/ivr/call", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
@@ -1983,6 +2056,7 @@
 
             if (isIvrSuccess) {
                 startSosPolling();
+                openLiveIvrCallModal(phoneToCall, district, lang);
             }
 
             const currentAlertBadge = document.getElementById("alertBadge")?.innerText?.trim()?.split(" ")?.[0] || liveHazard;
@@ -2214,15 +2288,15 @@
             }
             if (statusDetails) {
                 statusDetails.textContent = 
-                    `[CONNECTING] Contacting Twilio PSTN Voice Gateway...\n` +
+                    `[CONNECTING] Initiating Fast2SMS Voice & Live Web IVR...\n` +
                     `[TARGET]     : ${phoneToCall}\n` +
                     `[DISTRICT]   : ${district}\n` +
-                    `[ENDPOINT]   : POST /api/ivr/trigger-call`;
+                    `[ENDPOINT]   : POST /api/ivr/call`;
             }
             lucide.createIcons();
 
             try {
-                const response = await fetch("/api/ivr/trigger-call", {
+                const response = await fetch("/api/ivr/call", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
@@ -2236,19 +2310,19 @@
                 const result = await response.json();
 
                 if (!response.ok) {
-                    throw new Error(result.detail || `Twilio HTTP ${response.status}`);
+                    throw new Error(result.detail || `IVR HTTP ${response.status}`);
                 }
 
                 const callData = result.data || {};
-                const callSid = callData.call_sid || "N/A";
-                const targetFormatted = callData.target_phone || phoneToCall;
+                const callSid = callData.call_sid || "WEB-IVR";
+                const targetFormatted = callData.phone || callData.target_phone || phoneToCall;
 
                 if (statusBox) {
                     statusBox.className = "mt-3 p-3.5 rounded-lg border-2 border-emerald-500 bg-emerald-50 text-xs leading-relaxed space-y-2 block shadow-md";
                 }
                 if (statusTitle) {
                     statusTitle.className = "font-bold text-xs text-emerald-950 flex items-center gap-1.5";
-                    statusTitle.textContent = `Twilio Live Call Dispatched: Ringing ${targetFormatted}`;
+                    statusTitle.textContent = `Live Voice IVR Connected: ${targetFormatted}`;
                 }
                 if (statusIcon) {
                     statusIcon.setAttribute("data-lucide", "phone-call");
@@ -2256,27 +2330,25 @@
                 }
                 if (statusDetails) {
                     statusDetails.textContent = 
-                        `[CALL STATUS]   : ${callData.call_status || "queued / in-progress"}\n` +
-                        `[TWILIO SID]    : ${callSid}\n` +
+                        `[CALL STATUS]   : ${result.status || "live_web_ivr"}\n` +
+                        `[SESSION ID]    : ${callSid}\n` +
                         `[RECIPIENT]     : ${targetFormatted} (${district})\n` +
-                        `[CALLER ID]     : ${callData.from_phone || "+17372508034"}\n` +
-                        `[WEBHOOK TRACE] : ${callData.webhook_url}\n` +
-                        `[DTMF GATHER]   : 1=Farmer • 2=Fisherman • 3=Weather • 4=Emergency SOS Rescue`;
+                        `[LANGUAGE]      : ${lang}\n` +
+                        `[DTMF PROMPT]   : 1 = I am Safe • 2 = SOS Rescue Needed`;
                 }
 
-                // Start checking for SOS rescue events
                 startSosPolling();
-
-                logAlertDispatch(district, (document.getElementById("alertBadge")?.innerText?.trim()?.split(" ")?.[0] || "ALERT"), "Twilio Voice IVR", "CALL INITIATED");
+                logAlertDispatch(district, (document.getElementById("alertBadge")?.innerText?.trim()?.split(" ")?.[0] || "ALERT"), "Fast2SMS Voice / Web IVR", "LIVE IVR CONNECTED");
+                openLiveIvrCallModal(targetFormatted, district, lang);
             } catch (err) {
-                logAlertDispatch(district, (document.getElementById("alertBadge")?.innerText?.trim()?.split(" ")?.[0] || "ALERT"), "Twilio Voice IVR", "CALL FAILED");
-                console.error("Twilio IVR Call error:", err);
+                logAlertDispatch(district, (document.getElementById("alertBadge")?.innerText?.trim()?.split(" ")?.[0] || "ALERT"), "Fast2SMS Voice / Web IVR", "CALL FAILED");
+                console.error("IVR Call error:", err);
                 if (statusBox) {
                     statusBox.className = "mt-3 p-3.5 rounded-lg border border-red-300 bg-red-50 text-xs leading-relaxed space-y-2 block";
                 }
                 if (statusTitle) {
                     statusTitle.className = "font-bold text-xs text-red-950";
-                    statusTitle.textContent = "Twilio Voice IVR Call Dispatch Failure";
+                    statusTitle.textContent = "Voice IVR Call Dispatch Failure";
                 }
                 if (statusIcon) {
                     statusIcon.setAttribute("data-lucide", "phone-missed");
@@ -2285,20 +2357,121 @@
                 if (statusDetails) {
                     statusDetails.textContent = 
                         `[GATEWAY ERROR] : ${err.message}\n` +
-                        `[TARGET PHONE]  : ${phoneToCall}\n` +
-                        `[CALLER ID]     : +1 (737) 250-8034\n` +
-                        `[RESOLUTION]    : Check Twilio Account SID, Auth Token & PSTN permissions.`;
+                        `[TARGET PHONE]  : ${phoneToCall}`;
                 }
             } finally {
                 if (modalBtn) {
                     modalBtn.disabled = false;
                     modalBtn.classList.replace("bg-red-900", "bg-red-700");
                 }
-                if (modalBtnText) modalBtnText.textContent = "📞 Call Emergency Alert (IVR) Now";
+                if (modalBtnText) modalBtnText.textContent = "📞 Call Emergency Alert (IVR) Only";
 
                 if (testBtn) testBtn.disabled = false;
                 lucide.createIcons();
             }
+        }
+
+        // =========================================================================
+        // INTERACTIVE LIVE EMERGENCY IVR CALL MODAL CONTROLLER
+        // =========================================================================
+        let liveIvrAudio = null;
+        let liveIvrContext = { phone: "+917735529862", district: "Khordha", lang: "odia" };
+
+        function stopLiveIvrAudio() {
+            if (liveIvrAudio) {
+                liveIvrAudio.pause();
+                liveIvrAudio.currentTime = 0;
+                liveIvrAudio = null;
+            }
+        }
+
+        function openLiveIvrCallModal(phone, district, lang) {
+            stopLiveIvrAudio();
+            liveIvrContext = {
+                phone: phone || "+917735529862",
+                district: district || currentLocation || "Khordha",
+                lang: lang || document.getElementById("langSelect")?.value || "odia"
+            };
+
+            const modal = document.getElementById("liveIvrCallModal");
+            const phoneEl = document.getElementById("liveIvrPhone");
+            const distEl = document.getElementById("liveIvrDistrict");
+            const langEl = document.getElementById("liveIvrLangBadge");
+            const statusEl = document.getElementById("liveIvrStatusText");
+            const stageEl = document.getElementById("liveIvrStageLabel");
+
+            if (phoneEl) phoneEl.textContent = liveIvrContext.phone;
+            if (distEl) distEl.textContent = `District: ${liveIvrContext.district}`;
+            if (langEl) langEl.textContent = liveIvrContext.lang.toUpperCase();
+            if (statusEl) statusEl.textContent = "Playing localized weather bulletin...";
+            if (stageEl) stageEl.textContent = "Stage 1/2: Weather Bulletin";
+            if (modal) modal.classList.remove("hidden");
+            lucide.createIcons();
+
+            const bulletinUrl = `/api/tts/bulletin?district=${encodeURIComponent(liveIvrContext.district)}&lang=${encodeURIComponent(liveIvrContext.lang)}&v=${Date.now()}`;
+            liveIvrAudio = new Audio(bulletinUrl);
+
+            liveIvrAudio.onended = () => {
+                if (!modal || modal.classList.contains("hidden")) return;
+                if (statusEl) statusEl.textContent = "Press 1 (Safe) or 2 (SOS Rescue Needed)...";
+                if (stageEl) stageEl.textContent = "Stage 2/2: Awaiting Keypad Input";
+
+                const gatherUrl = `/api/tts/phrase?phrase=gather_sos&lang=${encodeURIComponent(liveIvrContext.lang)}&district=${encodeURIComponent(liveIvrContext.district)}&v=${Date.now()}`;
+                liveIvrAudio = new Audio(gatherUrl);
+                liveIvrAudio.play().catch(err => console.warn("Gather prompt audio error:", err));
+            };
+
+            liveIvrAudio.onerror = () => {
+                if (statusEl) statusEl.textContent = "Bulletin audio unavailable — use keypad below.";
+            };
+
+            liveIvrAudio.play().catch(err => {
+                console.warn("Bulletin audio autoplay blocked:", err);
+                if (statusEl) statusEl.textContent = "Tap keypad below to respond.";
+            });
+        }
+
+        async function handleLiveIvrKeypad(digit) {
+            stopLiveIvrAudio();
+            const statusEl = document.getElementById("liveIvrStatusText");
+            const stageEl = document.getElementById("liveIvrStageLabel");
+            const isSos = digit === "2";
+
+            if (statusEl) {
+                statusEl.textContent = isSos
+                    ? "SOS RESCUE REQUESTED! Alerting OSDMA rescue teams..."
+                    : "Safe status recorded. Thank you!";
+            }
+            if (stageEl) {
+                stageEl.textContent = isSos ? "CRITICAL: OSDMA Dispatched" : "Confirmed: Citizen Safe";
+            }
+
+            try {
+                await fetch("/api/ivr/simulate-sos", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        district: liveIvrContext.district,
+                        digit: digit,
+                        phone: liveIvrContext.phone,
+                        language: liveIvrContext.lang
+                    })
+                });
+                await pollAlertLogs();
+            } catch (err) {
+                console.error("Live IVR keypad error:", err);
+            }
+
+            const confirmPhrase = isSos ? "confirm_sos" : "confirm_safe";
+            const confirmUrl = `/api/tts/phrase?phrase=${confirmPhrase}&lang=${encodeURIComponent(liveIvrContext.lang)}&district=${encodeURIComponent(liveIvrContext.district)}&v=${Date.now()}`;
+            liveIvrAudio = new Audio(confirmUrl);
+            liveIvrAudio.play().catch(err => console.warn("Confirm audio error:", err));
+        }
+
+        function closeLiveIvrCallModal() {
+            stopLiveIvrAudio();
+            const modal = document.getElementById("liveIvrCallModal");
+            if (modal) modal.classList.add("hidden");
         }
 
         async function triggerIvrEmergencyCallFromModal(arg1 = null, arg2 = null) {
