@@ -1,26 +1,33 @@
 """
-WeatherGPT - Text-to-Speech (TTS) Service (gTTS In-Memory Engine)
+WeatherGPT - Two-Tier Text-to-Speech (TTS) Service
 Ministry of Earth Sciences (MoES / SIH26068)
 
-Synthesizes MP3 audio streams in-memory using gTTS (HTTP-based, Vercel-safe):
-- Odia (or / odia): gTTS(lang="or", lang_check=False)
-- Hindi (hi / hindi): gTTS(lang="hi", slow=False)
-- English (en / english): gTTS(lang="en", tld="co.in", slow=False)
-
-Caches generated MP3 bytes in memory keyed by district + language + content hash
-so repeated playback avoids external TTS roundtrips and works on read-only filesystems.
+Pipeline:
+1. Primary Odia Neural TTS (Bhashini / AI4Bharat IndicTTS API):
+   - When lang == "odia" ("or") and Bhashini credentials are configured, calls
+     Bhashini ULCA (`ai4bharat/indic-tts-coqui-indo_aryan-gpu--t4`, sourceLanguage="or",
+     gender="female") with a strict 4-second timeout.
+2. Guaranteed Zero-Key Fallback for Odia (Odia-to-Devanagari Phonetic Mapping + gTTS lang="hi"):
+   - Transliterates Odia Unicode (\u0B00-\u0B7F) into Devanagari (\u0900-\u097F)
+     so gTTS(lang="hi", slow=False) speaks natural Indian-accented Odia with zero API keys
+     and zero WebSocket 1007 / Unsupported language 'or' errors.
+3. Hindi (lang="hi") & Indian English (lang="en", tld="co.in") via gTTS.
 """
 
 import io
 import os
 import re
+import base64
 import hashlib
 import tempfile
 import asyncio
 import logging
 from typing import Dict, Optional
 
+import httpx
 from gtts import gTTS
+
+from app.config import settings
 
 logger = logging.getLogger("WeatherGPT.TTSService")
 
@@ -31,9 +38,49 @@ _TTS_STRIP_PATTERN = re.compile(
     flags=re.UNICODE,
 )
 
+# Explicit overrides for Odia characters that do not map 1:1 via -0x0200 offset
+_ODIA_TO_DEVANAGARI_OVERRIDES: Dict[str, str] = {
+    "\u0B0F": "\u090F",  # ଏ -> ए
+    "\u0B10": "\u0910",  # ଐ -> ऐ
+    "\u0B13": "\u0913",  # ଓ -> ओ
+    "\u0B14": "\u0914",  # ଔ -> औ
+    "\u0B33": "\u0932",  # ଳ -> ल (clearer Hindi/Indian phonetic articulation)
+    "\u0B47": "\u0947",  # େ -> े
+    "\u0B48": "\u0948",  # ୈ -> ै
+    "\u0B4B": "\u094B",  # ୋ -> ो
+    "\u0B4C": "\u094C",  # ୌ -> ौ
+    "\u0B56": "",        # Odia AI length mark
+    "\u0B57": "",        # Odia AU length mark
+    "\u0B5C": "\u095C",  # ଡ଼ -> ड़
+    "\u0B5D": "\u095D",  # ଢ଼ -> ढ़
+    "\u0B5F": "\u092F",  # ୟ -> य
+    "\u0B71": "\u0935",  # ୱ -> व
+    "\u0B70": "",        # Odia Isshar
+}
+
+
+def odia_to_devanagari(text: str) -> str:
+    """
+    Transliterate Odia Unicode (\u0B00-\u0B7F) into Devanagari (\u0900-\u097F)
+    using character-level Unicode offset mapping and Odia-specific vowel/consonant rules.
+    """
+    out = []
+    for ch in text:
+        if ch in _ODIA_TO_DEVANAGARI_OVERRIDES:
+            out.append(_ODIA_TO_DEVANAGARI_OVERRIDES[ch])
+        elif "\u0B00" <= ch <= "\u0B7F":
+            mapped_ord = ord(ch) - 0x0200
+            if 0x0900 <= mapped_ord <= 0x097F:
+                out.append(chr(mapped_ord))
+            else:
+                out.append(ch)
+        else:
+            out.append(ch)
+    return "".join(out)
+
 
 class NeuralTTSService:
-    """In-memory HTTP-based TTS synthesizer (gTTS) for WeatherGPT bulletins and IVR."""
+    """Two-tier HTTP-based TTS synthesizer (Bhashini Odia + gTTS) for WeatherGPT."""
 
     def __init__(self):
         base_tmp = "/tmp" if os.path.exists("/tmp") and os.access("/tmp", os.W_OK) else tempfile.gettempdir()
@@ -55,7 +102,7 @@ class NeuralTTSService:
         """Return descriptive TTS voice profile label for the given language."""
         norm = cls.normalize_lang(lang)
         if norm == "or":
-            return "gTTS (or - Odia)"
+            return "Bhashini/IndicTTS + Phonetic gTTS (or)"
         if norm == "hi":
             return "gTTS (hi - Hindi)"
         return "gTTS (en-IN - Indian English)"
@@ -67,11 +114,65 @@ class NeuralTTSService:
         cleaned = re.sub(r"\s+", " ", cleaned).strip()
         return cleaned
 
+    async def _try_bhashini_odia_tts(self, clean_text: str) -> Optional[bytes]:
+        """
+        Attempt primary Odia Neural TTS via Bhashini / AI4Bharat IndicTTS API
+        with a strict 4-second timeout so Vercel serverless functions never hang.
+        """
+        api_key = getattr(settings, "bhashini_api_key", "") or os.getenv("BHASHINI_API_KEY", "")
+        user_id = getattr(settings, "bhashini_user_id", "") or os.getenv("BHASHINI_USER_ID", "")
+        if not api_key or not user_id:
+            return None
+
+        payload = {
+            "pipelineTasks": [
+                {
+                    "taskType": "tts",
+                    "config": {
+                        "language": {"sourceLanguage": "or"},
+                        "serviceId": "ai4bharat/indic-tts-coqui-indo_aryan-gpu--t4",
+                        "gender": "female",
+                        "samplingRate": 22050,
+                    },
+                }
+            ],
+            "inputData": {
+                "input": [{"source": clean_text}]
+            },
+        }
+        headers = {
+            "Authorization": api_key,
+            "userID": user_id,
+            "Content-Type": "application/json",
+        }
+        url = getattr(
+            settings,
+            "bhashini_inference_url",
+            "https://dhruva-api.bhashini.gov.in/services/inference/pipeline",
+        )
+
+        try:
+            async with httpx.AsyncClient(timeout=4.0) as client:
+                res = await client.post(url, json=payload, headers=headers)
+                res.raise_for_status()
+                data = res.json()
+                audio_b64 = (
+                    data.get("pipelineResponse", [{}])[0]
+                    .get("audio", [{}])[0]
+                    .get("audioContent")
+                )
+                if audio_b64:
+                    return base64.b64decode(audio_b64)
+        except Exception as exc:
+            logger.warning(f"Bhashini Odia TTS unavailable ({exc}); activating Devanagari-phonetic gTTS fallback.")
+        return None
+
     def _synthesize_gtts_sync(self, clean_text: str, lang_code: str) -> bytes:
         """Synchronous gTTS synthesis into an in-memory BytesIO buffer."""
         buf = io.BytesIO()
         if lang_code == "or":
-            tts = gTTS(text=clean_text, lang="or", lang_check=False, slow=False)
+            devanagari_text = odia_to_devanagari(clean_text)
+            tts = gTTS(text=devanagari_text, lang="hi", slow=False)
         elif lang_code == "hi":
             tts = gTTS(text=clean_text, lang="hi", slow=False)
         else:
@@ -92,7 +193,7 @@ class NeuralTTSService:
         force_refresh: bool = False,
     ) -> bytes:
         """
-        Generate or retrieve cached MP3 bytes in memory for the given advisory text.
+        Generate or retrieve cached audio bytes in memory for the given advisory text.
         """
         clean_text = self.clean_text_for_tts(text)
         if not clean_text:
@@ -106,10 +207,14 @@ class NeuralTTSService:
             logger.debug(f"TTS memory cache hit: {cache_key}")
             return self._memory_cache[cache_key]
 
-        logger.info(f"Synthesizing gTTS ({lang_code}) for district={district}")
-        audio_bytes = await asyncio.to_thread(self._synthesize_gtts_sync, clean_text, lang_code)
+        audio_bytes: Optional[bytes] = None
+        if lang_code == "or":
+            audio_bytes = await self._try_bhashini_odia_tts(clean_text)
 
-        # Keep in-memory cache bounded
+        if not audio_bytes:
+            logger.info(f"Synthesizing gTTS ({lang_code}) for district={district}")
+            audio_bytes = await asyncio.to_thread(self._synthesize_gtts_sync, clean_text, lang_code)
+
         if len(self._memory_cache) >= 64:
             self._memory_cache.clear()
         self._memory_cache[cache_key] = audio_bytes
