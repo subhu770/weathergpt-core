@@ -2949,11 +2949,9 @@
                 return;
             }
 
-            const rawScript = latestApiResponse.multilingual.tts_script || latestApiResponse.multilingual.narrative;
             const targetLang = document.getElementById("langSelect")?.value || currentLanguage || "english";
             const targetDistrict = latestApiResponse.city || currentLocation || "Khordha";
             const isOdia = (targetLang === "odia" || targetLang === "or" || targetLang === "or-in");
-            const cleanScript = normalizeTextForSpeech(rawScript, targetLang);
 
             // UI: Show synthesizing indicator with spinner
             const playBtn = document.getElementById("ttsPlayBtn");
@@ -2965,29 +2963,28 @@
             playBtn.disabled = true;
 
             try {
-                // 1. Primary: Fetch Neural TTS MP3 stream from /api/tts/bulletin (edge-tts) with cache-busting
-                const ttsUrl = `/api/tts/bulletin?district=${encodeURIComponent(targetDistrict)}&lang=${encodeURIComponent(targetLang)}&v=2&t=${Date.now()}`;
+                // Strictly fetch Neural TTS MP3 stream from /api/tts/bulletin (no browser speechSynthesis fallback)
+                const ttsUrl = `/api/tts/bulletin?district=${encodeURIComponent(targetDistrict)}&lang=${encodeURIComponent(targetLang)}&v=${Date.now()}`;
                 const response = await fetch(ttsUrl);
 
-                if (response.ok) {
-                    const audioBlob = await response.blob();
-                    if (audioBlob && audioBlob.size > 0) {
-                        playNeuralAudioBlob(audioBlob, targetLang);
-                        return;
-                    }
-                } else if (isOdia) {
+                if (!response.ok) {
                     const errBody = await response.json().catch(() => ({}));
                     throw new Error(errBody.detail || `HTTP ${response.status}`);
                 }
-            } catch (err) {
-                console.warn("Neural TTS endpoint request failed:", err);
-                if (isOdia) {
-                    if (attribution) {
-                        attribution.textContent = `Audio Engine Error: Odia Neural TTS (or-IN-SubhasiniNeural) unavailable (${err.message}).`;
-                    }
-                    alert(`Odia Neural Voice (or-IN-SubhasiniNeural) could not be generated: ${err.message}`);
-                    return;
+
+                const audioBlob = await response.blob();
+                if (!audioBlob || audioBlob.size === 0) {
+                    throw new Error("Empty audio stream returned from server.");
                 }
+
+                playNeuralAudioBlob(audioBlob, targetLang);
+            } catch (err) {
+                console.error("Backend Neural TTS request failed:", err);
+                const errMsg = `Audio generation failed: ${err.message}`;
+                if (attribution) {
+                    attribution.textContent = errMsg;
+                }
+                alert(errMsg);
             } finally {
                 playBtn.disabled = false;
                 const iconNow = playBtn.querySelector("svg, i");
@@ -2995,12 +2992,6 @@
                 if (!isSpeaking) {
                     btnText.textContent = "Play Audio Bulletin";
                 }
-            }
-
-            // 2. Fallback only for English/Hindi on network/server failure — NEVER for Odia
-            if (!isOdia) {
-                console.info("Activating client-side Web Speech API fallback.");
-                speakWithWebSpeech(cleanScript);
             }
         }
 
@@ -3010,7 +3001,6 @@
         function playNeuralAudioBlob(audioBlob, langCode = "english") {
             stopTTS();
             currentAudioSource = "neural_tts";
-            const isOdia = (langCode === "odia" || langCode === "or" || langCode === "or-in");
 
             currentAudioObjectUrl = URL.createObjectURL(audioBlob);
             currentAudioElement = new Audio(currentAudioObjectUrl);
@@ -3033,21 +3023,23 @@
             };
 
             currentAudioElement.onerror = (e) => {
-                console.warn("Neural TTS HTML5 Audio playback error:", e);
+                console.error("Neural TTS HTML5 Audio playback error:", e);
                 stopTTS();
-                if (!isOdia) {
-                    const scriptText = latestApiResponse?.multilingual?.tts_script || "";
-                    speakWithWebSpeech(normalizeTextForSpeech(scriptText, currentLanguage));
+                const attribution = document.getElementById("speechAttribution");
+                if (attribution) {
+                    attribution.textContent = "Audio generation failed: Unable to decode audio stream.";
                 }
+                alert("Audio generation failed: Unable to play audio stream.");
             };
 
             currentAudioElement.play().catch((err) => {
-                console.warn("HTML5 Audio play interrupted or blocked by browser autoplay policy:", err);
+                console.error("HTML5 Audio play interrupted or blocked:", err);
                 stopTTS();
-                if (!isOdia) {
-                    const scriptText = latestApiResponse?.multilingual?.tts_script || "";
-                    speakWithWebSpeech(normalizeTextForSpeech(scriptText, currentLanguage));
+                const attribution = document.getElementById("speechAttribution");
+                if (attribution) {
+                    attribution.textContent = `Audio generation failed: ${err.message}`;
                 }
+                alert(`Audio generation failed: ${err.message}`);
             });
         }
 
