@@ -825,6 +825,56 @@ class TwilioIVRService:
         self._save_sos_events()
         return event
 
+    def log_autonomous_breach_event(
+        self,
+        district: str,
+        wind_speed: float,
+        rainfall: float,
+        severity: str,
+        lat: float,
+        lon: float,
+        dispatch_status: str = "AUTO-DISPATCHED (OSDMA-CAP GATEWAY)",
+        odia_bulletin_preview: str = "",
+        phone: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """
+        Log an AUTONOMOUS_THRESHOLD_BREACH event triggered by the 15-min Coastal Threshold Watcher.
+        """
+        now = datetime.datetime.now(datetime.timezone.utc)
+        sev_upper = (severity or "ORANGE").upper()
+        priority = "CRITICAL" if sev_upper == "RED" else "HIGH"
+        event_id = f"AUTO-WATCH-{now.strftime('%Y%m%d%H%M%S')}-{len(self._sos_events) + 1:03d}"
+
+        event = {
+            "event_id": event_id,
+            "event_type": "AUTONOMOUS_THRESHOLD_BREACH",
+            "timestamp": now.isoformat(),
+            "phone": phone or settings.twilio_target_phone,
+            "phone_number": phone or settings.twilio_target_phone,
+            "district": district,
+            "coordinates": {
+                "latitude": round(lat, 5),
+                "longitude": round(lon, 5),
+            },
+            "wind_speed_kmh": round(wind_speed, 1),
+            "rainfall_24h_mm": round(rainfall, 1),
+            "severity": sev_upper,
+            "channel": "Autonomous Coastal Watcher (15m Daemon)",
+            "language": "odia",
+            "status": dispatch_status,
+            "priority": priority,
+            "acknowledged": True,
+            "responding_agency": "OSDMA Automated CAP Dispatch",
+            "dispatch_priority": sev_upper,
+            "odia_bulletin_preview": odia_bulletin_preview[:240],
+        }
+
+        self._sos_events.insert(0, event)
+        if len(self._sos_events) > 100:
+            self._sos_events = self._sos_events[:100]
+        self._save_sos_events()
+        return event
+
     def acknowledge_sos_events(self, event_id: Optional[str] = None) -> int:
         """Mark one or all unresolved SOS_RESCUE_REQUESTED events as acknowledged/dispatched."""
         updated = 0

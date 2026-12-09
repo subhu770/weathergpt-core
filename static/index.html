@@ -469,6 +469,69 @@
 
         </section>
 
+        <!-- Autonomous Coastal Threshold Watcher (Zero-Click 15-Min Auto-Daemon) -->
+        <section class="bg-white border border-slate-200 rounded-xl shadow-sm p-4 sm:p-5">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div class="flex items-start sm:items-center gap-3">
+                    <div class="p-2 rounded-lg bg-blue-50 text-blue-900 border border-blue-200 flex-shrink-0">
+                        <i data-lucide="radar" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h3 class="text-sm font-bold text-slate-900">Autonomous Coastal Threshold Watcher (15-Min Auto-Daemon)</h3>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
+                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse"></span>
+                                ACTIVE • 15M CRON
+                            </span>
+                        </div>
+                        <p class="text-xs text-slate-500 mt-0.5">
+                            OSDMA Zero-Click Monitor (Wind ≥ 45 km/h or 24h Rain ≥ 65 mm) • Last Scan: <span id="watcherLastScan" class="font-mono font-semibold text-slate-700">Initializing...</span>
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Action Buttons -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        id="watcherScanBtn"
+                        onclick="runCoastalWatcherScan()"
+                        class="px-3 py-1.5 rounded-lg bg-[#1e3a8a] hover:bg-blue-900 text-white font-semibold text-xs flex items-center gap-1.5 transition shadow-sm"
+                    >
+                        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                        <span>Scan Coastal Districts Now</span>
+                    </button>
+                    <button
+                        type="button"
+                        id="watcherSimBtn"
+                        onclick="runCoastalWatcherScan('Puri')"
+                        class="px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-800 border border-red-300 font-semibold text-xs flex items-center gap-1.5 transition"
+                    >
+                        <i data-lucide="zap" class="w-3.5 h-3.5"></i>
+                        <span>Simulate Cyclone Breach (Puri)</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 5-District Coastal Status Pills -->
+            <div id="watcherPills" class="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
+                <span class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 text-xs font-medium">Puri: Pending</span>
+                <span class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 text-xs font-medium">Kendrapara: Pending</span>
+                <span class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 text-xs font-medium">Ganjam: Pending</span>
+                <span class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 text-xs font-medium">Khordha: Pending</span>
+                <span class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 text-xs font-medium">Balasore: Pending</span>
+            </div>
+
+            <!-- Autonomous Dispatch Confirmation Toast -->
+            <div id="watcherToast" class="hidden mt-3 p-3 rounded-lg border text-xs font-medium flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="radio" class="w-4 h-4 flex-shrink-0"></i>
+                    <span id="watcherToastText"></span>
+                </div>
+                <button type="button" onclick="document.getElementById('watcherToast').classList.add('hidden')" class="text-xs underline font-semibold">Dismiss</button>
+            </div>
+        </section>
+
         <!-- Interactive Operational Dashboard Tab Container -->
         <section class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
             <!-- Tab Navigation Header -->
@@ -1215,6 +1278,7 @@
             initAutoGeolocationOnLoad();
             renderAlertLogsTable();
             startAlertLogsPolling();
+            runCoastalWatcherScan();
         });
 
         // Register Service Worker for Web Push & PWA Notifications
@@ -1342,6 +1406,91 @@
         function startAlertLogsPolling() {
             pollAlertLogs();
             setInterval(pollAlertLogs, 5000);
+        }
+
+        async function runCoastalWatcherScan(simulateDistrict = null) {
+            const scanBtn = document.getElementById("watcherScanBtn");
+            const simBtn = document.getElementById("watcherSimBtn");
+            const lastScanEl = document.getElementById("watcherLastScan");
+            const toastEl = document.getElementById("watcherToast");
+            const toastTextEl = document.getElementById("watcherToastText");
+
+            if (scanBtn) scanBtn.disabled = true;
+            if (simBtn) simBtn.disabled = true;
+            if (lastScanEl) lastScanEl.textContent = "Scanning 5 coastal districts...";
+
+            try {
+                const url = simulateDistrict
+                    ? `/api/watcher/scan?simulate_breach_district=${encodeURIComponent(simulateDistrict)}`
+                    : "/api/watcher/scan";
+                const res = await fetch(url, { method: "POST" });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+
+                const scanTime = new Date(data.scanned_at || Date.now()).toLocaleTimeString('en-IN', {
+                    hour12: false,
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit',
+                    timeZone: 'Asia/Kolkata'
+                }) + ' IST';
+                if (lastScanEl) lastScanEl.textContent = scanTime;
+
+                renderWatcherPills(data.districts_checked || []);
+
+                const breaches = data.breaches_detected || [];
+                const dispatches = data.auto_dispatches_triggered || [];
+
+                if (toastEl && toastTextEl) {
+                    if (breaches.length > 0) {
+                        toastEl.className = "mt-3 p-3 rounded-lg border border-red-300 bg-red-50 text-red-900 text-xs font-medium flex items-center justify-between gap-2";
+                        const firstDispatch = dispatches[0] || {};
+                        toastTextEl.textContent = `AUTONOMOUS BREACH DETECTED (${breaches.join(", ")}) — Odia alert generated & ${firstDispatch.dispatch_status || "AUTO-DISPATCHED"}!`;
+                    } else if (simulateDistrict === null && !toastEl.classList.contains("hidden")) {
+                        toastEl.classList.add("hidden");
+                    } else if (simulateDistrict === null) {
+                        toastEl.className = "mt-3 p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-900 text-xs font-medium flex items-center justify-between gap-2";
+                        toastTextEl.textContent = "All 5 coastal districts scanned — conditions currently within safe thresholds (GREEN).";
+                    }
+                }
+
+                await pollAlertLogs();
+            } catch (err) {
+                console.error("Coastal watcher scan error:", err);
+                if (lastScanEl) lastScanEl.textContent = "Scan error";
+            } finally {
+                if (scanBtn) scanBtn.disabled = false;
+                if (simBtn) simBtn.disabled = false;
+                if (window.lucide) lucide.createIcons();
+            }
+        }
+
+        function renderWatcherPills(districts) {
+            const container = document.getElementById("watcherPills");
+            if (!container || !Array.isArray(districts) || districts.length === 0) return;
+
+            container.innerHTML = districts.map(d => {
+                const lvl = (d.alert_level || "GREEN").toUpperCase();
+                let pillClass = "bg-emerald-50 text-emerald-900 border-emerald-200";
+                let dotClass = "bg-emerald-600";
+                if (lvl === "RED") {
+                    pillClass = "bg-red-100 text-red-900 border-red-300 font-bold animate-pulse";
+                    dotClass = "bg-red-600";
+                } else if (lvl === "ORANGE") {
+                    pillClass = "bg-orange-100 text-orange-900 border-orange-300 font-bold";
+                    dotClass = "bg-orange-600";
+                } else if (lvl === "YELLOW") {
+                    pillClass = "bg-amber-50 text-amber-900 border-amber-200 font-semibold";
+                    dotClass = "bg-amber-500";
+                }
+
+                return `
+                    <span class="px-2.5 py-1 rounded-lg border text-xs inline-flex items-center gap-1.5 ${pillClass}">
+                        <span class="w-2 h-2 rounded-full ${dotClass}"></span>
+                        <span><strong>${d.district}</strong>: ${lvl} (${d.wind_speed_kmh} km/h | ${d.rainfall_24h_mm} mm)</span>
+                    </span>
+                `;
+            }).join("");
         }
 
         async function pollAlertLogs() {
