@@ -27,6 +27,7 @@ from app.services.synthesizer import synthesize_bulletin
 from app.services.bhashini_service import bhashini_service
 from app.services.tts_service import tts_service
 from app.services.ivr_service import ivr_service
+from app.services.shelter_service import get_nearest_shelter
 from twilio.twiml.voice_response import VoiceResponse, Gather
 
 
@@ -734,6 +735,7 @@ async def autonomous_coastal_watcher_scan(
                 language="odia",
             )
 
+            nearest_shelter = get_nearest_shelter(dist_name)
             fast2sms_key = os.getenv("FAST2SMS_API_KEY", getattr(settings, "fast2sms_api_key", ""))
             dispatch_status = "AUTO-DISPATCHED (OSDMA-CAP GATEWAY)"
             if fast2sms_key:
@@ -745,6 +747,7 @@ async def autonomous_coastal_watcher_scan(
                             "temp": telemetry["temperature_c"],
                             "wind_speed": wind_spd,
                             "hazard_level": f"{alert_level} ALERT (AUTONOMOUS WATCHER)",
+                            "nearest_shelter": nearest_shelter,
                         },
                         language="odia",
                     )
@@ -768,6 +771,7 @@ async def autonomous_coastal_watcher_scan(
                 "district": dist_name,
                 "severity": alert_level,
                 "dispatch_status": dispatch_status,
+                "nearest_shelter": nearest_shelter,
                 "odia_tts_preview": odia_bulletin.get("tts_script", "")[:160],
                 "timestamp": event["timestamp"],
             }

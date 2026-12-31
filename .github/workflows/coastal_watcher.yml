@@ -1,0 +1,14 @@
+name: Autonomous Coastal Threshold Watcher
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+jobs:
+  coastal-watcher-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger WeatherGPT Autonomous Coastal Watcher Scan
+        run: |
+          curl -sS -X POST "https://weathergpt-core.vercel.app/api/watcher/scan"

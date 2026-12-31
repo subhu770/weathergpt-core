@@ -34,6 +34,7 @@ from app.services.hazard_engine import (
 )
 from app.services.synthesizer import synthesize_bulletin
 from app.services.tts_service import tts_service
+from app.services.shelter_service import get_nearest_shelter
 
 logger = logging.getLogger("WeatherGPT.IVRService")
 
@@ -214,8 +215,16 @@ class TwilioIVRService:
         w = wind_val if (wind_val is not None and wind_val != "") else 18.0
         h = hazard_val if (hazard_val is not None and hazard_val != "") else "Yellow Alert"
 
-        # 3. Body text
-        msg = f"WeatherGPT Alert: {dist} is under {h}. Temp: {t}C, Wind: {w} km/h. Stay indoors and alert."
+        # 3. Body text (include compact OSDMA shelter routing when provided)
+        shelter_info = weather_data.get("nearest_shelter") if weather_data else None
+        if message:
+            msg = message
+        elif shelter_info and isinstance(shelter_info, dict):
+            s_name = shelter_info.get("name", "OSDMA Shelter")
+            s_url = shelter_info.get("maps_url", "")
+            msg = f"WeatherGPT Alert: {dist} under {h}. Temp:{t}C Wind:{w}km/h. Shelter: {s_name} {s_url}"
+        else:
+            msg = f"WeatherGPT Alert: {dist} is under {h}. Temp: {t}C, Wind: {w} km/h. Stay indoors and alert."
 
         # 4. Fast2SMS Quick Transactional API Configuration
         endpoint = "https://www.fast2sms.com/dev/bulkV2"
@@ -798,6 +807,8 @@ class TwilioIVRService:
         prefix = "SOS-OSDMA" if is_sos else "SAFE-DTMF"
         event_id = f"{prefix}-{now.strftime('%Y%m%d%H%M%S')}-{len(self._sos_events) + 1:03d}"
 
+        nearest_shelter = get_nearest_shelter(district) if is_sos else None
+
         event = {
             "event_id": event_id,
             "event_type": event_type,
@@ -817,6 +828,7 @@ class TwilioIVRService:
             "acknowledged": not is_sos,
             "responding_agency": "Odisha State Disaster Management Authority (OSDMA)" if is_sos else "Citizen Self-Report",
             "dispatch_priority": priority,
+            "nearest_shelter": nearest_shelter,
         }
 
         self._sos_events.insert(0, event)
@@ -845,6 +857,8 @@ class TwilioIVRService:
         priority = "CRITICAL" if sev_upper == "RED" else "HIGH"
         event_id = f"AUTO-WATCH-{now.strftime('%Y%m%d%H%M%S')}-{len(self._sos_events) + 1:03d}"
 
+        nearest_shelter = get_nearest_shelter(district)
+
         event = {
             "event_id": event_id,
             "event_type": "AUTONOMOUS_THRESHOLD_BREACH",
@@ -867,6 +881,7 @@ class TwilioIVRService:
             "responding_agency": "OSDMA Automated CAP Dispatch",
             "dispatch_priority": sev_upper,
             "odia_bulletin_preview": odia_bulletin_preview[:240],
+            "nearest_shelter": nearest_shelter,
         }
 
         self._sos_events.insert(0, event)
